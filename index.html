@@ -1,0 +1,2338 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>KOZAKI.SND — a small world</title>
+<meta name="description" content="KOZAKI.SNDの小さな丘。見渡して、見つけて、触れる。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fira+Mono:wght@400;500;700&family=Zen+Kaku+Gothic+New:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:    #0A0A0D;
+    --ink:   #ECE8E0;
+    --line:  #26262F;
+    --dim:   #83808F;
+    --acc:   #4C6FFF;
+    --mono: "Fira Mono", "SF Mono", ui-monospace, Menlo, monospace;
+    --gothic: "Zen Kaku Gothic New", "Hiragino Kaku Gothic ProN", sans-serif;
+    --hud-h: 46px;
+    --st-h: 26px;
+  }
+  /* WebGLの背景を透明にしたので、島の外の余白はこのCSS背景色が見えている。
+     ここがモッシュの尾を引くレイヤーの「土台」になる */
+  html[data-mode="day"]{ --bg:#EFEFEA; --ink:#171614; --line:#D8D5CC; --dim:#8A8578; }
+  html[data-mode="dawn"]{ --bg:#241A26; --ink:#F0E4DD; --line:#3A2C34; --dim:#A2888E; }
+  html[data-mode="dusk"]{ --bg:#241726; --ink:#F0E4DD; --line:#3A2830; --dim:#A28088; }
+  *{ margin:0; padding:0; box-sizing:border-box; }
+  html, body{ background:var(--bg); height:100%; overflow:hidden; overscroll-behavior:none; transition:background .6s ease; }
+  body{
+    color:var(--ink); font-family:var(--gothic); font-size:13.5px; letter-spacing:.02em;
+  }
+  a{ color:inherit; }
+  button{ font:inherit; background:none; border:none; color:inherit; cursor:pointer; }
+  .mono{ font-family:var(--mono); }
+  :focus-visible{ outline:2px solid var(--acc); outline-offset:2px; }
+
+  /* スクリーンリーダー専用(見た目には出さないが、全コンテンツへの本当の導線) */
+  .sr-only{
+    position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0);
+    white-space:nowrap; border:0; padding:0; margin:-1px;
+  }
+  .skip{
+    position:fixed; top:-40px; left:8px; z-index:999; background:var(--acc); color:#fff;
+    padding:8px 14px; font-family:var(--mono); font-size:11px; transition:top .15s;
+  }
+  .skip:focus{ top:8px; }
+
+  /* ============================================================
+     INTRO
+     ============================================================ */
+  #intro{ position:fixed; inset:0; z-index:300; background:var(--bg); }
+  #intro .slats{ position:absolute; inset:0; display:flex; }
+  #intro .slats i{
+    flex:1; background:var(--bg);
+    border-right:1px solid rgba(236,232,224,.05);
+    transition:transform .75s cubic-bezier(.85,0,.15,1);
+    transition-delay:calc(var(--i) * 55ms);
+  }
+  #intro .center{
+    position:absolute; inset:0; display:flex; flex-direction:column;
+    align-items:center; justify-content:center; gap:22px;
+    transition:opacity .35s ease;
+  }
+  #intro .scramble{
+    font-family:var(--mono); font-weight:700;
+    font-size:clamp(16px, 3vw, 22px); letter-spacing:.5em; text-indent:.5em;
+    color:var(--ink); white-space:pre;
+  }
+  #intro .boot{
+    font-family:var(--mono); font-size:8.5px; letter-spacing:.14em;
+    color:var(--dim); line-height:2; width:250px; height:9em; white-space:pre;
+  }
+  #intro .boot b{ color:var(--acc); font-weight:400; }
+  #intro .enterBtn{
+    font-family:var(--mono); font-size:10px; letter-spacing:.3em; color:var(--dim);
+    opacity:0; transition:opacity .4s ease; margin-top:6px; border:1px solid var(--line);
+    padding:10px 22px;
+  }
+  #intro .enterBtn.show{ opacity:1; animation:pulse 1.8s ease-in-out infinite; }
+  #intro .enterBtn:hover{ border-color:var(--acc); color:var(--ink); }
+  @keyframes pulse{ 0%,100%{opacity:1} 50%{opacity:.4} }
+  #intro.done .center{ opacity:0; }
+  #intro.done .slats i{ transform:translateY(-101%); }
+  #intro.gone{ display:none; }
+  @media (prefers-reduced-motion: reduce){ #intro{ display:none; } }
+
+  /* ============================================================
+     3D CANVAS
+     ============================================================ */
+  #world{ position:fixed; inset:0; z-index:2; touch-action:none; }
+  #world canvas{ display:block; width:100%; height:100%; }
+
+  /* ============================================================
+     HUD
+     ============================================================ */
+  #hud{
+    position:fixed; top:0; left:0; right:0; z-index:100; height:var(--hud-h);
+    display:flex; align-items:center; gap:10px; padding:0 14px;
+    background:linear-gradient(rgba(10,10,13,.75), transparent);
+    font-family:var(--mono); font-size:9.5px; letter-spacing:.16em;
+  }
+  #hud .logo{ font-weight:700; letter-spacing:.22em; white-space:nowrap; text-decoration:none; flex-shrink:0; }
+  #hud .logo em{ font-style:normal; color:var(--acc); }
+  .hud-btn{
+    border:1px solid var(--line); padding:5px 11px; letter-spacing:.14em; font-size:9px;
+    transition:all .12s steps(2); white-space:nowrap; display:inline-flex; align-items:center; gap:6px;
+    background:rgba(10,10,13,.4); flex-shrink:0;
+  }
+  .hud-btn:hover{ border-color:var(--ink); }
+  .hud-btn .dot{ width:5px; height:5px; border-radius:50%; background:var(--dim); flex-shrink:0; }
+  .hud-btn[aria-pressed="true"] .dot{ background:var(--acc); }
+  #hud .clock{ color:var(--dim); font-variant-numeric:tabular-nums; white-space:nowrap; flex-shrink:0; }
+  #hud .clock b{ color:var(--ink); font-weight:400; }
+  #hud .grow{ flex:1; min-width:0; }
+  #hud .contact{
+    border:1px solid var(--acc); color:var(--acc); padding:5px 14px; letter-spacing:.16em;
+    font-size:9px; text-decoration:none; white-space:nowrap; transition:all .12s steps(2);
+    background:rgba(10,10,13,.4); flex-shrink:0;
+  }
+  #hud .contact:hover{ background:var(--acc); color:#fff; }
+  @media (max-width:620px){ #hud .clock{ display:none; } }
+  @media (max-width:420px){
+    #hud{ gap:6px; padding:0 8px; }
+    .hud-btn{ padding:5px 8px; }
+    #hud .contact{ padding:5px 10px; }
+    #hud .logo{ font-size:9px; letter-spacing:.14em; }
+  }
+  @media (max-width:360px){
+    .hud-btn .label-full{ display:none; }
+  }
+
+  /* ============================================================
+     INDEX(空間そのものがメニュー。これはその補助的な入口)
+     ============================================================ */
+  #indexMenu{
+    position:fixed; z-index:101; top:calc(var(--hud-h) + 6px);
+    background:rgba(10,10,13,.92); border:1px solid var(--line);
+    padding:5px; display:flex; flex-direction:column; gap:1px;
+    min-width:184px; max-width:calc(100vw - 24px);
+    opacity:0; transform:translateY(-6px); pointer-events:none;
+    transition:opacity .18s ease, transform .18s ease;
+  }
+  #indexMenu.on{ opacity:1; transform:translateY(0); pointer-events:auto; }
+  #indexMenu button{
+    display:flex; justify-content:space-between; align-items:baseline; gap:14px;
+    padding:9px 10px; font-family:var(--mono); font-size:10px; letter-spacing:.14em;
+    text-align:left; color:#ECE8E0; transition:background .12s steps(2), color .12s steps(2);
+  }
+  #indexMenu button:hover, #indexMenu button:focus-visible{ background:rgba(76,111,255,.22); color:#fff; }
+  #indexMenu button small{ font-family:var(--gothic); font-size:9.5px; letter-spacing:.05em; color:#83808F; white-space:nowrap; }
+  #indexMenu button:hover small, #indexMenu button:focus-visible small{ color:#cfd8ff; }
+
+  /* ============================================================
+     HINT
+     ============================================================ */
+  #hint{
+    position:fixed; left:50%; bottom:calc(var(--st-h) + 22px); transform:translateX(-50%);
+    z-index:50; font-family:var(--mono); font-size:9.5px; letter-spacing:.2em; color:var(--dim);
+    text-align:center; pointer-events:none; opacity:1; transition:opacity .6s ease;
+    background:rgba(10,10,13,.55); padding:8px 16px; white-space:nowrap;
+  }
+  #hint.hide{ opacity:0; }
+
+  /* ============================================================
+     PANEL
+     ============================================================ */
+  /* 島の外、宙に浮くモニターとしてのパネル。overlayは「島を隠す幕」ではなく
+     「クリックで閉じるための透明な受け皿」— ダーク演出はしない */
+  #overlay{
+    position:fixed; inset:0; z-index:150;
+    opacity:0; pointer-events:none;
+  }
+  #overlay.on{ opacity:1; pointer-events:auto; }
+  /* モッシュの尾は島(#world, z-index:2)より奥。3Dの背景を透明にしてあるので、
+     島の周りの余白にだけ、奥からうっすら滲みが見える構造になる */
+  #trailcv{
+    position:fixed; inset:0; z-index:1; pointer-events:none;
+  }
+  #panel{
+    position:fixed; z-index:152; width:min(86vw,340px); max-height:64vh;
+    background:#111116; border:1px solid var(--line); overflow:hidden;
+    right:26px; top:96px; transform:translate(60px,-8px) scale(.92); opacity:0;
+    transition:transform .4s cubic-bezier(.2,.8,.2,1), opacity .3s ease;
+    pointer-events:none; display:flex; flex-direction:column;
+    box-shadow:0 30px 80px -24px rgba(0,0,0,.7);
+  }
+  #panel.on{ opacity:1; transform:translate(0,0) scale(1); pointer-events:auto; }
+  #panel.dragging{ transition:none; }
+  @media (max-width:760px){
+    #panel{ right:12px; left:12px; width:auto; top:auto; bottom:calc(var(--st-h) + 14px); transform:translateY(30px) scale(.95); }
+    #panel.on{ transform:translateY(0) scale(1); }
+  }
+  #panel .phead{
+    display:flex; align-items:center; gap:10px; background:var(--acc); color:#fff;
+    padding:9px 12px; font-family:var(--mono); font-size:9.5px; letter-spacing:.16em;
+    cursor:grab; touch-action:none; user-select:none;
+  }
+  #panel .phead::before{ content:"⠿"; opacity:.8; }
+  #panel.dragging .phead{ cursor:grabbing; }
+  #panel .phead .fn{ flex:1; }
+  #panel .phead button{ color:#fff; font-family:var(--mono); font-size:13px; padding:2px 6px; }
+  #panel .pbody{ padding:26px 26px 28px; overflow-y:auto; }
+  /* パネルは「島の外に浮かぶモニター」で、背景は昼夜を問わず常に暗い(#111116)。
+     だから中の文字も var(--ink)/var(--dim) を使わず、常に明るい固定色にする。
+     昼モードのvar(--ink)は本文用の暗色なので、そのまま使うと暗背景の上で読めなくなる */
+  #panel h3{ font-size:16px; font-weight:700; margin-bottom:4px; letter-spacing:.03em; color:#ECE8E0; }
+  #panel .tag{ font-family:var(--mono); font-size:9px; letter-spacing:.18em; color:var(--acc); margin-bottom:14px; display:block; }
+  #panel p{ color:#9C99A6; font-size:12.5px; margin-bottom:14px; line-height:1.85; }
+  #panel p:last-child{ margin-bottom:0; }
+  #panel a.cta{
+    display:inline-block; font-family:var(--mono); font-size:10px; letter-spacing:.18em;
+    color:var(--acc); text-decoration:underline; text-underline-offset:3px; margin-top:6px;
+  }
+  #panel .slots{ display:grid; gap:1px; background:#26262f; border:1px solid #26262f; margin-top:4px; }
+  #panel .slot{ background:#16161c; padding:14px 16px; }
+  #panel .slot .st{ font-family:var(--mono); font-size:8.5px; letter-spacing:.16em; color:#9C99A6; }
+  #panel .slot .st b{ color:var(--acc); font-weight:400; }
+  #panel .slot h4{ font-size:13px; margin:5px 0 4px; color:#ECE8E0; }
+  #panel .slot p{ font-size:11.5px; margin-bottom:0; }
+  #panel .snslist{ display:flex; gap:10px; flex-wrap:wrap; margin-top:6px; }
+  #panel .snslist a{ font-family:var(--mono); font-size:9.5px; letter-spacing:.14em; color:var(--acc); text-decoration:underline; text-underline-offset:3px; }
+  #panel .spec{ font-family:var(--mono); font-size:11px; color:#9C99A6; line-height:2; }
+  #panel .spec b{ color:#ECE8E0; font-weight:400; }
+
+  /* ============================================================
+     STATUS
+     ============================================================ */
+  #status{
+    position:fixed; left:0; right:0; bottom:0; z-index:90; height:var(--st-h);
+    display:flex; align-items:center; gap:16px; padding:0 12px;
+    background:linear-gradient(transparent, rgba(10,10,13,.75));
+    font-family:var(--mono); font-size:8.5px; letter-spacing:.14em; color:var(--dim);
+    white-space:nowrap;
+  }
+  #status .url{ color:var(--ink); }
+  #status .url b{ color:var(--acc); font-weight:400; }
+  #status .msg{ flex:1; text-align:center; overflow:hidden; text-overflow:ellipsis; min-width:0; }
+  #status .msg.link{ color:var(--acc); }
+  @media (max-width:700px){ #status .url{ display:none; } }
+</style>
+</head>
+<body>
+
+<a class="skip" href="#a11y-list">コンテンツ一覧へ(読み上げ・キーボード用)</a>
+
+<!-- ======================= INTRO ======================= -->
+<div id="intro" aria-hidden="true">
+  <div class="slats">
+    <i style="--i:3"></i><i style="--i:1"></i><i style="--i:5"></i><i style="--i:0"></i>
+    <i style="--i:7"></i><i style="--i:2"></i><i style="--i:6"></i><i style="--i:4"></i>
+  </div>
+  <div class="center">
+    <div class="scramble" id="scramble">KOZAKI.SND</div>
+    <div class="boot" id="boot"></div>
+    <button class="enterBtn" id="enterBtn">[ 世界に入る ]</button>
+  </div>
+</div>
+
+<!-- ======================= HUD ======================= -->
+<div id="hud">
+  <a class="logo" href="#top">KOZAKI<em>.</em>SND</a>
+  <button class="hud-btn" id="lightBtn" type="button" aria-pressed="false"><span class="dot"></span><span class="label-full">DAY/NIGHT</span></button>
+  <button class="hud-btn" id="soundBtn" type="button" aria-pressed="false"><span class="dot"></span><span class="label-full">SOUND</span></button>
+  <button class="hud-btn" id="indexBtn" type="button" aria-haspopup="true" aria-expanded="false"><span class="dot"></span><span class="label-full">INDEX</span></button>
+  <span class="clock mono" id="hudClock">--:--:--</span>
+  <span class="grow"></span>
+  <a class="contact" href="#" id="hudContact">CONTACT</a>
+</div>
+
+<!-- 島そのものがメニューになっている設計の、補助的な入口。
+     ホバーで対応する物のオーラが光り、クリックで直接そこへ触れたのと同じことが起きる -->
+<div id="indexMenu" class="mono" role="menu" aria-label="この丘の中を巡る">
+  <button role="menuitem" data-nav="PROFILE">PROFILE<small>小屋の扉</small></button>
+  <button role="menuitem" data-nav="WORKS">WORKS<small>アンテナ</small></button>
+  <button role="menuitem" data-nav="MUSIC">MUSIC<small>レコードの山</small></button>
+  <button role="menuitem" data-nav="GALLERY">GALLERY<small>カメラ</small></button>
+  <button role="menuitem" data-nav="CONTACT">CONTACT<small>郵便受け</small></button>
+</div>
+
+<!-- ======================= 3D WORLD ======================= -->
+<div id="world" role="img" aria-label="夜、霧に沈む小さな丘。中央に小屋があり、周りにアンテナ、レコードの山、木箱、郵便受け、看板、日記帳、三脚に据えられたカメラが置かれている。崖の下は深い霧に沈み、遠くに灯台や小さな駅の灯りがぼんやりと見える。"></div>
+
+<div id="hint" class="mono">ドラッグして見渡す ・ 光る印をクリック</div>
+
+<!-- ======================= PANEL ======================= -->
+<div id="overlay"></div>
+<canvas id="trailcv" aria-hidden="true"></canvas>
+<div id="panel" role="dialog" aria-modal="true" aria-labelledby="panelTitleText">
+  <div class="phead">
+    <span class="fn" id="panelFile">object.txt</span>
+    <button id="panelClose" aria-label="閉じる">×</button>
+  </div>
+  <div class="pbody" id="panelBody"></div>
+</div>
+
+<!-- ======================= STATUS ======================= -->
+<div id="status">
+  <span class="url">kozaki.snd/<b>world</b> — visitor no. <b id="hits">0000000</b></span>
+  <span class="msg" id="stMsg">8 OBJECTS ON THIS ISLAND</span>
+</div>
+
+<!-- ======================= 支援技術用の実体メニュー(3D操作なしでも全コンテンツに届く) ======================= -->
+<nav id="a11y-list" class="sr-only" aria-label="この丘にあるコンテンツ">
+  <h2>KOZAKI.SND — コンテンツ一覧</h2>
+  <ul id="a11yItems"></ul>
+</nav>
+
+<script type="importmap">
+{ "imports": {
+  "three": "https://unpkg.com/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://unpkg.com/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from 'three';
+import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
+
+const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+// タッチ主体 or 小さい画面はスマホとみなし、描画コストの重い箇所(特にモッシュ)を軽くする
+const isLite = matchMedia('(pointer: coarse)').matches || innerWidth < 760;
+const CHARS = '01<>/\\#%*+=█▓▒░';
+
+/* ============================================================
+   世界の成長 — ここに1行足すだけで、島に物が増えていく。
+   RELEASES: 曲/音源が増えるたびレコードの山が1枚増える
+   MVS     : MVが増えるたびに小屋の壁のポスターが1枚増える
+   ============================================================ */
+const RELEASES = ['aftertaste-demo', 'chilldspot-01', 'chilldspot-02'];
+const MVS = ['aftertaste-teaser'];
+
+// 日記(KOZAKI本人が書く。新しいものを先頭に足していく)
+const DIARY = [
+  { date:'2026.07.12', text:'この丘に越してきた。無機質なままで、少しだけ表情がある場所にしたい。' },
+  { date:'2026.07.11', text:'このサイトを公開した。まだ何もかもが仮の状態だけど、ひとまず形になった。' },
+];
+
+// ライブが決まったらベンチにチケットが1枚置かれる。予定が無ければ空配列でOK
+const LIVES = ['2026.08.30 — chilldspot at MOGRA'];
+// 賞を獲ったら棚にトロフィーが1つ増える。まだ無ければ空配列でOK
+const AWARDS = ['Bandcamp Daily 選出(仮)'];
+
+// カメラのGalleryに並ぶ写真。撮った物が増えたらここに1件足すだけでいい
+const PHOTOS = [
+  { file:'DSC_0001', cap:'ここに写真とキャプションを追加してください(仮の項目)。' },
+];
+
+/* ============================================================
+   コンテンツ・データ(3Dの配置 / パネルの中身 / 支援技術用リストを一元管理)
+   将来、新しい作品が増えたらこの配列に追記するだけで世界が育つ。
+   ============================================================ */
+const WORLD = [
+  {
+    id: 'antenna', angle: -35, radius: 1.23, nav: 'WORKS',
+    file: 'mv.reel', label: 'アンテナ — MV / アプリ紹介',
+    tag: 'iOS APP — DESTRUCTIVE FX', title: 'AFTERTASTE',
+    html: `<p>マイクやファイルの音をリアルタイムに破壊するエフェクトアプリ。振る・傾ける・ひっくり返す、で音が変わります。</p>
+      <!-- App StoreのURLが決まったらここを差し替え -->
+      <a class="cta" href="#">APP STORE で見る →</a>`,
+  },
+  {
+    id: 'discs', angle: 35, radius: 1.18, nav: 'MUSIC',
+    file: 'chilldspot.tape', label: 'レコードの山 — Discography',
+    tag: 'BAND', title: 'chilldspot',
+    html: `<p>各ストリーミングはこちらから。</p>
+      <!-- lnk.to / linkco.re などのまとめリンクに差し替え -->
+      <a class="cta" href="#">LISTEN ↗</a>`,
+  },
+  {
+    id: 'camera', angle: 3, radius: 1.15, nav: 'GALLERY',
+    file: 'gallery.jpg', label: 'カメラ — Gallery',
+    tag: 'GALLERY', title: 'Gallery',
+    // 星や月を撮るために誰かが据えた三脚。PHOTOS配列に足すだけで写真が増える
+    html: `<div class="slots">${PHOTOS.map(p => `<div class="slot"><span class="st">${p.file}</span><p>${p.cap}</p></div>`).join('')}</div>`,
+  },
+  {
+    id: 'crate', angle: 100, radius: 1.23,
+    file: 'tools.bank', label: '木箱 — Tools',
+    tag: 'APPS & PLUGINS', title: 'Tools',
+    html: `<div class="slots">
+        <div class="slot"><span class="st">SLOT 01 — APP</span><h4>AFTERTASTE</h4><p>iOS向け破壊系エフェクト。公開準備中。</p></div>
+        <div class="slot"><span class="st">SLOT 02 — PLUGIN</span><h4>(untitled)</h4><p>AUv3 / VST3。まだ手をつけていません。</p></div>
+        <div class="slot"><span class="st">SLOT 03 — M4L</span><h4>(untitled)</h4><p>Max for Live。構想はあります。</p></div>
+      </div>`,
+  },
+  {
+    id: 'mailbox', angle: 165, radius: 1.35, nav: 'CONTACT',
+    file: 'contact.adr', label: '郵便受け — Contact',
+    tag: 'CONTACT', title: '連絡する',
+    html: `<p>お仕事の相談、ツールの要望、その他なんでも。メールが確実です。</p>
+      <!-- メールアドレスを差し替え -->
+      <a class="cta" href="mailto:your@email.com">MAIL → your@email.com</a>`,
+  },
+  {
+    id: 'signpost', angle: -140, radius: 1.29,
+    file: 'sns.sign', label: '看板 — SNS',
+    tag: 'SNS', title: '看板',
+    html: `<p>この丘の外への行き方。</p>
+      <div class="snslist">
+        <!-- SNSのURLに差し替え -->
+        <a href="#">X / TWITTER</a><a href="#">INSTAGRAM</a>
+      </div>`,
+  },
+  {
+    id: 'door', angle: 0, radius: 0, isDoor: true, nav: 'PROFILE',
+    file: 'profile.txt', label: '小屋の扉 — Profile',
+    tag: 'WHO', title: 'Profile',
+    html: `<p>音楽ツールの個人開発と、バンド活動をしています。DSPを書いたり、曲を書いたり。ここに自己紹介を書いてください。</p>`,
+  },
+  {
+    id: 'diary', angle: 290, radius: 1.18,
+    file: 'diary.txt', label: '日記帳 — Diary',
+    tag: 'DIARY', title: '日記',
+    // DIARY配列の先頭に1件足すだけで、ここに新しいページが増える(新しい順)
+    html: `<div class="slots">${DIARY.map((d,i) => `<div class="slot"><span class="st">${d.date}${i===0?' <b>NEW</b>':''}</span><p>${d.text}</p></div>`).join('')}</div>`,
+  },
+];
+
+/* ============================================================
+   基本セットアップ
+   ============================================================ */
+const wrap = document.getElementById('world');
+const renderer = new THREE.WebGLRenderer({ antialias:!isLite, alpha:true });
+renderer.setClearColor(0x000000, 0);
+renderer.setPixelRatio(Math.min(devicePixelRatio, isLite ? 1.5 : 2));
+renderer.setSize(innerWidth, innerHeight);
+renderer.outputColorSpace = THREE.SRGBColorSpace;
+renderer.domElement.tabIndex = -1;
+wrap.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(42, innerWidth/innerHeight, 0.1, 100);
+const DEFAULT_CAM_POS = new THREE.Vector3(4.1, 2.6, 5.3); // 丘の高い位置から見下ろす
+const DEFAULT_TARGET  = new THREE.Vector3(0, 0.55, 0);
+camera.position.copy(DEFAULT_CAM_POS);
+
+const controls = new OrbitControls(camera, renderer.domElement);
+controls.target.copy(DEFAULT_TARGET);
+controls.enableDamping = true;
+controls.dampingFactor = 0.08;
+controls.enablePan = false;
+controls.minDistance = 3.2;
+controls.maxDistance = 9.5; // 丘が一回り大きくなった分、引きで全体を見渡せる余地を広げる
+controls.minPolarAngle = THREE.MathUtils.degToRad(35);
+controls.maxPolarAngle = THREE.MathUtils.degToRad(80); // 水平すれすれの角度は少し制限する
+controls.autoRotate = !reduced;
+controls.autoRotateSpeed = 0.6;
+controls.update();
+
+let idleTimer = null;
+let lastInteractionTime = performance.now(), idleStarGiven = false; // 長く放っておかれた時の、流れ星のごほうび用
+function markInteraction(){ lastInteractionTime = performance.now(); idleStarGiven = false; }
+function pauseAutoRotate(){
+  controls.autoRotate = false;
+  document.getElementById('hint').classList.add('hide');
+  clearTimeout(idleTimer);
+  idleTimer = setTimeout(() => { if (!flying) controls.autoRotate = !reduced; }, 4500);
+  markInteraction();
+}
+controls.addEventListener('start', pauseAutoRotate);
+
+/* ============================================================
+   ライト & 環境(昼夜)
+   ============================================================ */
+const sun = new THREE.DirectionalLight(0xffffff, 1.1);
+sun.position.set(4, 6, 3);
+scene.add(sun);
+const hemi = new THREE.HemisphereLight(0x3b4a6b, 0x0a0a0d, 0.7);
+scene.add(hemi);
+const fill = new THREE.PointLight(0x4c6fff, 0.9, 6);
+fill.position.set(0, 1.6, 0.4);
+scene.add(fill);
+
+/* 暖色のデスクランプ:月光/画面の青に対して唯一の暖色源。奥行きと温度差を作る */
+const lampLight = new THREE.PointLight(0xffb870, 1.1, 2.6);
+scene.add(lampLight);
+
+/* 間接光(バウンス光):小屋とレコードの裏にごく弱く。輪郭に奥行きを足すだけ */
+const rimA = new THREE.PointLight(0x3b4a6b, 0.35, 2.2); rimA.position.set(-0.6, 0.5, -0.7); scene.add(rimA);
+const rimB = new THREE.PointLight(0x2c3550, 0.3, 2.0); rimB.position.set(0.6, 0.35, 0.9); scene.add(rimB);
+
+/* 小さなネオン(差し色):使いすぎない。1点だけ */
+const neonLight = new THREE.PointLight(0xff3fa0, 0.55, 1.4);
+scene.add(neonLight);
+
+scene.fog = new THREE.FogExp2(0x0A0A0D, 0.055);
+
+/* ゆらぐ光:sin波を数枚重ねて、機械的でない「呼吸するような」明滅を作る */
+function flicker(time, seed, depth){
+  return 1 + (Math.sin(time*1.7+seed)*0.5 + Math.sin(time*0.53+seed*2)*0.3 + Math.sin(time*3.1+seed*3)*0.2) * depth;
+}
+
+// 触れる場所を示す柔らかいオーラや、月の光暈にも使い回す、共通のグラデーション画像(1枚だけ作って使い回す)
+function makeGlowTexture(){
+  const size = 128;
+  const cv = document.createElement('canvas'); cv.width = cv.height = size;
+  const c = cv.getContext('2d');
+  const g = c.createRadialGradient(size/2,size/2,0, size/2,size/2,size/2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.4, 'rgba(255,255,255,.5)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  c.fillStyle = g;
+  c.fillRect(0,0,size,size);
+  return new THREE.CanvasTexture(cv);
+}
+const glowTex = makeGlowTexture();
+
+/* 星空 */
+const starGeo = new THREE.BufferGeometry();
+const STAR_N = 700;
+const starPos = new Float32Array(STAR_N * 3);
+for (let i=0;i<STAR_N;i++){
+  const r = 18 + Math.random()*22;
+  const th = Math.random()*Math.PI*2, ph = Math.acos((Math.random()*2)-1);
+  starPos[i*3]   = r*Math.sin(ph)*Math.cos(th);
+  starPos[i*3+1] = Math.abs(r*Math.cos(ph))*0.6 + 1;
+  starPos[i*3+2] = r*Math.sin(ph)*Math.sin(th);
+}
+starGeo.setAttribute('position', new THREE.BufferAttribute(starPos, 3));
+const stars = new THREE.Points(starGeo, new THREE.PointsMaterial({ color:0xffffff, size:0.045, transparent:true, opacity:.75 }));
+scene.add(stars);
+
+/* 月。「丘の外にも世界が続いている」ことの一番わかりやすい手がかり */
+const moon = new THREE.Mesh(new THREE.SphereGeometry(0.85, 14, 10), new THREE.MeshBasicMaterial({ color:0xEDEAE0, fog:false }));
+moon.position.set(-11, 7.5, -15);
+scene.add(moon);
+const moonHalo = new THREE.Sprite(new THREE.SpriteMaterial({ map:glowTex, color:0xEDEAE0, transparent:true, opacity:.18, blending:THREE.AdditiveBlending, depthWrite:false, fog:false }));
+moonHalo.scale.set(4.5,4.5,1);
+moonHalo.position.copy(moon.position);
+scene.add(moonHalo);
+
+/* 月明かり。方向だけを月に合わせた、ごく弱い光源。水面のハイライトのためだけの光で、
+   地形本体の陰影バランスは変えたくないので強さは控えめに(昼は消える) */
+const moonLight = new THREE.DirectionalLight(0xc9d4e8, 0.35);
+moonLight.position.copy(moon.position);
+scene.add(moonLight);
+
+// 遠くの灯台・駅などが立つ小さな岩場の基準高さ。「丘の外にも、同じくらいの
+// 高さの地面が霧の中に続いている」という手がかりとしてだけ使う
+const DISTANT_GROUND_Y = -1.3;
+
+/* ============================================================
+   遠景の物語 — 触れられないが、「ここではない場所にも誰かが暮らしている」
+   という気配だけを届ける。存在するだけでよく、行ける場所にはしない
+   ============================================================ */
+
+/* 灯台。光の筋は本物の3Dコーンではなく、回り続ける発光スプライトで代用
+   (どのみち豆粒ほどの遠さなので、これで十分「回る光」に見える) */
+const lighthouse = new THREE.Group();
+const lhTower = new THREE.Mesh(new THREE.CylinderGeometry(0.15,0.22,1.6,8), mat(0xC7C2B8));
+lhTower.position.y = 0.8; lighthouse.add(lhTower);
+const lhStripe = new THREE.Mesh(new THREE.CylinderGeometry(0.157,0.19,0.4,8), mat(0xB5473F));
+lhStripe.position.y = 1.1; lighthouse.add(lhStripe);
+const lhLampHouse = new THREE.Mesh(new THREE.CylinderGeometry(0.13,0.13,0.22,8), mat(0x2c2c33));
+lhLampHouse.position.y = 1.71; lighthouse.add(lhLampHouse);
+const lhLamp = new THREE.Mesh(new THREE.SphereGeometry(0.09,8,8),
+  new THREE.MeshStandardMaterial({ color:0xFFE8B0, emissive:0xFFE8B0, emissiveIntensity:2.2, flatShading:true, fog:false }));
+lhLamp.position.y = 1.86; lighthouse.add(lhLamp);
+// 灯台の光は「霧の中でも見える」ためにある光源なので、霧の減衰そのものを受けさせない
+const lhBeam = new THREE.Sprite(new THREE.SpriteMaterial({
+  map:glowTex, color:0xFFE8B0, transparent:true, opacity:.22, blending:THREE.AdditiveBlending, depthWrite:false, fog:false,
+}));
+lhBeam.scale.set(3.4, 0.4, 1);
+lhBeam.position.y = 1.86;
+lighthouse.add(lhBeam);
+lighthouse.userData.beam = lhBeam;
+{
+  const a = THREE.MathUtils.degToRad(205), r = 19;
+  lighthouse.position.set(Math.sin(a)*r, DISTANT_GROUND_Y + 0.25, Math.cos(a)*r);
+}
+scene.add(lighthouse);
+
+// 遠景の建物が、何もない空間に浮いて見えないよう、それぞれ足元に小さな岩場を作る。
+// topYは建物の設置面(ローカルy=0)に合わせ、岩はそこから下・霧の中へ向けて重なる
+function buildIslet(pos, topY, seed){
+  const g = new THREE.Group();
+  const chunks = [
+    { s:0.4, dy:-0.18, seed:seed },
+    { s:0.28, dy:-0.3, seed:seed+7 },
+    { s:0.22, dy:-0.1, seed:seed+13 },
+  ];
+  chunks.forEach((c,i) => {
+    const rock = buildBoulder(c.s, c.seed, 0x2a2620);
+    rock.position.set(pos.x + (i-1)*0.22, topY + c.dy, pos.z + (i%2)*0.15 - 0.05);
+    rock.rotation.y = (seed*i)%6.28;
+    g.add(rock);
+  });
+  return g;
+}
+scene.add(buildIslet(lighthouse.position, lighthouse.position.y, 301));
+
+/* 赤く点滅する鉄塔(航空障害灯)。ゆっくり・規則正しく明滅するだけ */
+const towerFar = new THREE.Group();
+const towerMast = new THREE.Mesh(new THREE.CylinderGeometry(0.03,0.05,2.2,6), mat(0x3a3a42));
+towerMast.position.y = 1.1; towerFar.add(towerMast);
+const towerLight = new THREE.Mesh(new THREE.SphereGeometry(0.07,6,6), new THREE.MeshBasicMaterial({ color:0xff3b30, fog:false }));
+towerLight.position.y = 2.24; towerFar.add(towerLight);
+towerFar.userData.light = towerLight;
+{
+  const a = THREE.MathUtils.degToRad(150), r = 21;
+  towerFar.position.set(Math.sin(a)*r, DISTANT_GROUND_Y + 0.2, Math.cos(a)*r);
+}
+scene.add(towerFar);
+scene.add(buildIslet(towerFar.position, towerFar.position.y, 419));
+
+/* 小さな駅。数分に一度だけ、光の筋が横切る(誰かが今日も乗り降りしている、という気配) */
+const station = new THREE.Group();
+const platform = new THREE.Mesh(new THREE.BoxGeometry(1.8,0.15,0.4), mat(0x44454c));
+platform.position.y = 0.075; station.add(platform);
+const stRoof = new THREE.Mesh(new THREE.BoxGeometry(1.6,0.05,0.5), mat(0x2c2c33));
+stRoof.position.set(0,0.55,0); station.add(stRoof);
+[-0.7,0.7].forEach(x => {
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.02,0.42,5), mat(0x2c2c33));
+  post.position.set(x,0.34,0.15); station.add(post);
+});
+const stationLight = new THREE.Mesh(new THREE.SphereGeometry(0.03,6,6),
+  new THREE.MeshStandardMaterial({ color:0xFFD9A0, emissive:0xFFD9A0, emissiveIntensity:1.4, flatShading:true, fog:false }));
+stationLight.position.set(0,0.5,0.1); station.add(stationLight);
+const TRACK_BEARING = 95; // 駅のホーム(と線路)が向く方角。橋(道)もこれに合わせる
+{
+  const a = THREE.MathUtils.degToRad(95), r = 22;
+  station.position.set(Math.sin(a)*r, DISTANT_GROUND_Y + 0.3, Math.cos(a)*r);
+  // ホームの長辺(ローカルX)が、原点からの半径方向(=線路が続く向き)と揃うように回す
+  station.rotation.y = THREE.MathUtils.degToRad(TRACK_BEARING - 90);
+}
+scene.add(station);
+// 駅はホームが横に長いので、岩場を2箇所に分けて足元をしっかり覆う
+scene.add(buildIslet(new THREE.Vector3(station.position.x-0.5, station.position.y, station.position.z), station.position.y, 523));
+scene.add(buildIslet(new THREE.Vector3(station.position.x+0.5, station.position.y, station.position.z), station.position.y, 617));
+
+/* 駅から霧の奥へ続く、小さな橋(道)。渡った先を見せる必要はなく、
+   「続いている」というだけで十分 */
+const bridge = new THREE.Group();
+const bridgeDeck = new THREE.Mesh(new THREE.BoxGeometry(9,0.06,0.22), mat(0x3a3a42));
+bridge.add(bridgeDeck);
+for (let i=0;i<3;i++){
+  const bl = new THREE.Mesh(new THREE.SphereGeometry(0.025,6,6),
+    new THREE.MeshStandardMaterial({ color:0xFFD9A0, emissive:0xFFD9A0, emissiveIntensity:1.2, flatShading:true, fog:false }));
+  bl.position.set(-3.5 + i*3.5, 0.12, 0);
+  bridge.add(bl);
+}
+{
+  const a = THREE.MathUtils.degToRad(TRACK_BEARING), r = 24;
+  bridge.position.set(Math.sin(a)*r, DISTANT_GROUND_Y + 0.15, Math.cos(a)*r);
+  // ホームと同じ向き(半径方向)に長辺を合わせる。station側と同じ-90°補正
+  bridge.rotation.y = THREE.MathUtils.degToRad(TRACK_BEARING - 90);
+}
+scene.add(bridge);
+
+let train = null;
+function spawnTrain(){
+  const g = new THREE.Group();
+  for (let i=0;i<4;i++){
+    const car = new THREE.Mesh(new THREE.BoxGeometry(0.16,0.05,0.05), new THREE.MeshBasicMaterial({ color:0xFFE8C0 }));
+    car.position.x = -i*0.2;
+    g.add(car);
+  }
+  // 線路(ホーム・橋)と同じ向きに走らせる。ホームの長辺方向(半径方向)に沿って進む
+  g.rotation.y = THREE.MathUtils.degToRad(TRACK_BEARING - 90);
+  const dir = Math.random() < 0.5 ? 1 : -1;
+  const trackRad = THREE.MathUtils.degToRad(TRACK_BEARING);
+  const dx = Math.sin(trackRad), dz = Math.cos(trackRad);
+  g.position.set(station.position.x - dir*3*dx, station.position.y + 0.08, station.position.z - dir*3*dz);
+  scene.add(g);
+  train = { g, dir, dx, dz, t:0, dur:3400 };
+}
+
+/* 遠くを飛ぶ飛行機。流れ星よりゆっくり・まっすぐ・点滅する光 */
+let airplane = null;
+function spawnAirplane(){
+  const y = 6 + Math.random()*2.5, z = (Math.random()-.5)*22, dir = Math.random()<.5 ? 1 : -1;
+  const g = new THREE.Group();
+  const body = new THREE.Mesh(new THREE.SphereGeometry(0.045,6,6), new THREE.MeshBasicMaterial({ color:0xdfe4ee, fog:false }));
+  g.add(body);
+  const nav = new THREE.Mesh(new THREE.SphereGeometry(0.028,6,6), new THREE.MeshBasicMaterial({ color:0xff3b30, fog:false }));
+  nav.position.set(0.07*dir, 0, 0);
+  g.add(nav);
+  g.position.set(-20*dir, y, z);
+  scene.add(g);
+  airplane = { g, nav, dir, y, z, t:0, dur: 20000+Math.random()*9000, blinkT:0 };
+}
+
+/* 夜/朝/昼/夕の4つ。朝夕は「数十分だけ挟まる暖色の遷移」で、手動トグルの
+   行き先には出てこない(実時間だけで自然に訪れる) */
+const LIGHT_RECIPES = {
+  night: { ink:'night', fog:0x0A0A0D, sunI:0.5,  sunC:0x8aa0ff, hemiI:0.7,  hemiC:0x3b4a6b, groundC:0x0a0a0d, fillI:1.0,  starsOp:0.75, winI:2.2, lampI:1.1,  neonI:0.55, rimA:0.35, rimB:0.30, moonI:0.35 },
+  dawn:  { ink:'dawn',  fog:0x3A2A34, sunI:0.9,  sunC:0xFFB27A, hemiI:0.85, hemiC:0x6a5a7a, groundC:0x2a1f20, fillI:0.85, starsOp:0.22, winI:1.5, lampI:0.85, neonI:0.35, rimA:0.28, rimB:0.22, moonI:0.15 },
+  day:   { ink:'day',   fog:0xEFEFEA, sunI:1.25, sunC:0xfff6e6, hemiI:1.0,  hemiC:0xbfd4ff, groundC:0x6b6558, fillI:0.4,  starsOp:0,    winI:0.8, lampI:0.5,  neonI:0.2,  rimA:0.15, rimB:0.12, moonI:0.0  },
+  dusk:  { ink:'dusk',  fog:0x40262E, sunI:0.9,  sunC:0xFF8A5C, hemiI:0.8,  hemiC:0x7a4a5a, groundC:0x2a1a20, fillI:0.95, starsOp:0.18, winI:1.7, lampI:0.95, neonI:0.40, rimA:0.30, rimB:0.24, moonI:0.18 },
+};
+let isNight = true;      // トグルボタンの見た目用(朝夕もnight寄りの表示にする)
+let currentMode = 'night';
+function applyMode(mode){
+  const r = LIGHT_RECIPES[mode] || LIGHT_RECIPES.night;
+  currentMode = mode;
+  isNight = mode !== 'day';
+  document.documentElement.setAttribute('data-mode', r.ink); // CSS側の背景と連動(WebGLは透明)
+  scene.fog.color.set(r.fog);
+  sun.intensity = r.sunI; sun.color.set(r.sunC);
+  hemi.intensity = r.hemiI; hemi.color.set(r.hemiC); hemi.groundColor.set(r.groundC);
+  fill.intensity = r.fillI;
+  stars.visible = r.starsOp > 0;
+  stars.material.opacity = r.starsOp;
+  if (windowGlow) windowGlow.material.emissiveIntensity = r.winI;
+  lampLight.intensity = r.lampI;
+  neonLight.intensity = r.neonI;
+  rimA.intensity = r.rimA;
+  rimB.intensity = r.rimB;
+  moonLight.intensity = r.moonI;
+  document.getElementById('lightBtn').setAttribute('aria-pressed', isNight ? 'true' : 'false');
+}
+function deriveAutoMode(){
+  const now = new Date();
+  const mins = now.getHours()*60 + now.getMinutes();
+  const DAWN0=5*60+30, DAWN1=7*60, DUSK0=17*60+30, DUSK1=19*60;
+  if (mins >= DAWN0 && mins < DAWN1) return 'dawn';
+  if (mins >= DAWN1 && mins < DUSK0) return 'day';
+  if (mins >= DUSK0 && mins < DUSK1) return 'dusk';
+  return 'night';
+}
+
+/* ============================================================
+   低ポリ・パーツ工房
+   ============================================================ */
+const CREAM = 0xEDE8DC, CHARCOAL = 0x1B1B20, SLATE = 0x8A8C96, ACCENT = 0x4C6FFF, LAMP_WARM = 0xFFB870, NEON_PINK = 0xFF3FA0, MOSS = 0x2E4A4A;
+function mat(color, opts={}){ return new THREE.MeshStandardMaterial({ color, flatShading:true, roughness:.85, metalness:.05, ...opts }); }
+
+/* 各頂点を法線方向にランダムでずらして、低ポリのまま「型で抜いたような正確さ」
+   から「削り出した岩」に変える。IcosahedronGeometryはnon-indexed(面ごとに
+   頂点が複製されている)ので、単純にインデックスごとに乱数を振ると同じ角の
+   はずの点がバラバラに動いて面が裂ける(実際に裂けて白いスキマができた)。
+   同じ元座標には必ず同じ乱数を割り当てることで、複製されていても継ぎ目が
+   割れないようにする */
+function jitterRock(geo, amount, seed){
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  const cache = new Map();
+  let s = seed;
+  const rnd = () => { s = (s*16807) % 2147483647; return (s/2147483647); };
+  for (let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos, i);
+    const key = v.x.toFixed(4) + ',' + v.y.toFixed(4) + ',' + v.z.toFixed(4);
+    let k = cache.get(key);
+    if (k === undefined){ k = 1 + (rnd()-0.5) * 2 * amount; cache.set(key, k); }
+    const n = v.clone().normalize();
+    v.copy(n.multiplyScalar(v.length()*k));
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  pos.needsUpdate = true;
+  geo.computeVertexNormals();
+  // 頂点を動かした後は、当たり判定(Raycaster)が使う境界球・境界箱を必ず作り直す。
+  // 呼び出し側任せの遅延計算に任せると、レイキャストのタイミングによって
+  // 古い(揺らぐ前の)境界を見てしまい、結果が不安定になることがあった
+  geo.computeBoundingSphere();
+  geo.computeBoundingBox();
+  return geo;
+}
+
+/* 円ではなく、入り江や岬がある自然な輪郭にするための低周波の揺らぎ。
+   thetaは常にワールド空間の角度で渡すこと(rock/capは別々にrotation.yを
+   持つので、ローカル角度のまま使うと2つの層の岬の向きがズレてしまう) */
+function edgeWobble(theta, amp){
+  return 1 + (Math.sin(theta*2.3+0.4)*0.5 + Math.sin(theta*3.7+2.1)*0.3 + Math.sin(theta*5.1+4.0)*0.2) * amp;
+}
+// x/zだけを角度に応じて伸縮させる(頂点の同一性ではなく座標そのものに依存する
+// 決定的な関数なので、非indexedジオメトリで頂点が複製されていても必ず同じ
+// 結果になり、jitterRockのような裂け目対策のキャッシュは不要)
+function warpSilhouette(geo, worldRotationY, amp){
+  const pos = geo.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i=0;i<pos.count;i++){
+    v.fromBufferAttribute(pos, i);
+    const k = edgeWobble(Math.atan2(v.x, v.z) + worldRotationY, amp);
+    pos.setXYZ(i, v.x*k, v.y, v.z*k);
+  }
+  pos.needsUpdate = true;
+  return geo;
+}
+function buildBoulder(radius, seed, color){
+  const geo = jitterRock(new THREE.IcosahedronGeometry(radius, 0), 0.24, seed);
+  return new THREE.Mesh(geo, mat(color));
+}
+function buildIsland(){
+  const g = new THREE.Group();
+  // 「台形の丘」= 円錐台(上より下が広い)。icosahedron(球)をどう潰しても
+  // 「丸い山」にしかならなかったので、最初から円錐台(CylinderGeometryの
+  // 上下で半径を変える)を土台にする。平らな頂上・まっすぐな斜面・広い裾野
+  const rockGeo = jitterRock(warpSilhouette(new THREE.CylinderGeometry(1.85, 3.3, 2.0, 9, 1), 0.4, 0.13), 0.04, 42);
+  const rock = new THREE.Mesh(rockGeo, mat(0x27251f));
+  // 頂上(0.35)〜裾(-1.65)。裾は霧に沈んで見えなくなる深さまで下ろしてある
+  rock.position.y = -0.65;
+  rock.rotation.y = 0.4;
+  rock.updateMatrixWorld(true); // 下の岩を実際の表面にレイキャストで揃えるため、先に確定させる
+  g.add(rock);
+  // 丘の上、草地の色。先細り(上下で半径を変える)にすると外周でcapが薄くなり
+  // すぎて岩の頂上に負けてしまう(実測で625点中24点が突き抜け発生していた)。
+  // 上下同じ半径の垂直な円柱にし、ジッター・輪郭の揺らぎも控えめにすることで、
+  // Node上のThree.jsで625点のレイキャストを再現して突き抜けゼロを確認済み
+  const capGeo = jitterRock(warpSilhouette(new THREE.CylinderGeometry(1.65, 1.65, 0.4, 9, 1), 1.1, 0.03), 0.01, 7);
+  const cap = new THREE.Mesh(capGeo, mat(0x2E4A3A));
+  cap.position.y = 0.35;
+  cap.rotation.y = 1.1;
+  g.add(cap);
+
+  // 縁からせり出す岩。「削れて丸くなった円」ではなく、自然に欠けた地形に見せる。
+  // 半径は頂上の平地の縁(1.85前後)に合わせ、平地から斜面へ落ちる境目に
+  // 岩が食い込んでいるように見せる。高さは固定値ではなく、実際に伸びた
+  // 岩の表面へレイキャストして求める(形を変えるたびに手計算し直さずに済む)
+  const _boulderRay = new THREE.Raycaster();
+  function rockSurfaceY(x, z){
+    _boulderRay.set(new THREE.Vector3(x, 5, z), new THREE.Vector3(0, -1, 0));
+    const hits = _boulderRay.intersectObject(rock, false);
+    return hits.length ? hits[0].point.y : rock.position.y;
+  }
+  const BOULDERS = [
+    { a:0,   r:1.78, dy:0.04,  s:0.30, seed:11, c:0x2a2620 },
+    { a:56,  r:1.82, dy:0.08,  s:0.24, seed:23, c:0x342f26 },
+    { a:122, r:1.92, dy:0.00,  s:0.34, seed:37, c:0x2a2620 },
+    { a:200, r:1.70, dy:0.14,  s:0.20, seed:53, c:0x3a352c },
+    { a:250, r:1.80, dy:-0.16, s:0.22, seed:61, c:0x211d18 }, // 下に垂れ下がる、崖の張り出し
+  ];
+  BOULDERS.forEach(b => {
+    const rock = buildBoulder(b.s, b.seed, b.c);
+    const rad = THREE.MathUtils.degToRad(b.a);
+    const bx = Math.sin(rad)*b.r, bz = Math.cos(rad)*b.r;
+    rock.position.set(bx, rockSurfaceY(bx, bz) + b.dy, bz);
+    rock.rotation.y = Math.random()*Math.PI*2;
+    rock.rotation.z = (Math.random()-.5)*0.3;
+    g.add(rock);
+  });
+  return g;
+}
+const ISLAND_CENTER_TOP = 0.4;   // 中央付近(小屋)の地表高さ。裾に行くほど低くなるドーム状
+const ISLAND_EDGE_TOP = 0.16;    // 外周(小物・アンテナなど)の地表高さ
+function heightAt(r){             // 中心からの半径→地表の高さ(ドームの断面を線形近似。角度によるうねりは含まない)
+  r = Math.abs(r);                // 角度を反転させる目的でマイナスの半径を渡す呼び出しがあるため、必ず絶対値にする
+  const t = THREE.MathUtils.clamp(r / 1.15, 0, 1);
+  return THREE.MathUtils.lerp(ISLAND_CENTER_TOP, ISLAND_EDGE_TOP, t);
+}
+// 地形に岬らしい入り江・岬の凹凸(warpSilhouette)を足した結果、半径だけを見る
+// heightAt(r)の式では実際の表面より低く見積もってしまう角度が出てきて、
+// 物がめり込んで見える原因になっていた。真上からレイを飛ばして実際の地形
+// メッシュに当てる方が、うねりがどう変わっても常に正しい高さになる
+const _groundRay = new THREE.Raycaster();
+function groundHeightAt(x, z){
+  _groundRay.set(new THREE.Vector3(x, 5, z), new THREE.Vector3(0, -1, 0));
+  const hits = _groundRay.intersectObject(island, true);
+  if (hits.length) return hits[0].point.y;
+  return heightAt(Math.hypot(x, z)); // 地形の外など、万一当たらなかった時の保険
+}
+
+let windowGlow = null, shedCurtain = null, shedClock = null;
+function buildShed(){
+  const g = new THREE.Group();
+
+  // 基礎(地面に埋まる薄いスラブ)。これ自体が「地に着いている」ことの手がかりになる
+  const FOUND_H = 0.055;
+  const found = new THREE.Mesh(new THREE.BoxGeometry(0.78, FOUND_H*2, 0.66), mat(0x1e1e24));
+  found.position.y = 0; // 半分だけ地表から出す(半分は島の中に埋める)
+  g.add(found);
+
+  const WALL_H = 0.5, WALL_BASE = FOUND_H, WALL_CENTER = WALL_BASE + WALL_H/2, WALL_TOP = WALL_BASE + WALL_H;
+  const wall = new THREE.Mesh(new THREE.BoxGeometry(0.72, WALL_H, 0.6), mat(CREAM));
+  wall.position.y = WALL_CENTER;
+  g.add(wall);
+
+  // 屋根:2枚の板ではなく、三角の切妻を一体で押し出す(継ぎ目が出ない)
+  const roofShape = new THREE.Shape();
+  roofShape.moveTo(-0.48, 0);
+  roofShape.lineTo(0, 0.34);
+  roofShape.lineTo(0.48, 0);
+  roofShape.lineTo(-0.48, 0);
+  const roofGeo = new THREE.ExtrudeGeometry(roofShape, { depth:0.72, bevelEnabled:false, curveSegments:1 });
+  roofGeo.translate(0, 0, -0.36);
+  roofGeo.computeVertexNormals();
+  const roof = new THREE.Mesh(roofGeo, mat(CHARCOAL));
+  roof.rotation.y = Math.PI/2;
+  roof.position.y = WALL_TOP;
+  g.add(roof);
+  const roofEdges = new THREE.LineSegments(new THREE.EdgesGeometry(roofGeo, 20), new THREE.LineBasicMaterial({ color:0x0e0e12 }));
+  roofEdges.rotation.y = Math.PI/2; roofEdges.position.y = WALL_TOP;
+  g.add(roofEdges);
+
+  const chim = new THREE.Mesh(new THREE.BoxGeometry(0.075,0.24,0.075), mat(0x2c2c33));
+  chim.position.set(0.16, WALL_TOP + 0.24, -0.08);
+  g.add(chim);
+  const chimCap = new THREE.Mesh(new THREE.BoxGeometry(0.1,0.02,0.1), mat(0x1a1a1f));
+  chimCap.position.set(0.16, WALL_TOP + 0.365, -0.08);
+  g.add(chimCap);
+
+  // 煙突の煙(丸くて柔らかい。無機質な直線の中の、ちょっと可愛いポイント)
+  const smoke = new THREE.Group();
+  for (let i=0;i<3;i++){
+    const s = new THREE.Mesh(new THREE.SphereGeometry(0.028 + i*0.014, 8, 6),
+      new THREE.MeshStandardMaterial({ color:0xC7CAD6, transparent:true, opacity:.5 - i*0.1, flatShading:true }));
+    smoke.add(s);
+  }
+  smoke.position.set(0.16, WALL_TOP + 0.4, -0.08);
+  g.add(smoke);
+  g.userData.smoke = smoke;
+
+  // 屋根の上の小鳥(2枚の羽だけの折り紙みたいな鳥。無機質のまま、ちょっと可愛い)
+  const bird = new THREE.Group();
+  const wingMat = mat(0xE7C9D6);
+  const wingGeo = new THREE.ConeGeometry(0.028, 0.09, 3);
+  const wL = new THREE.Mesh(wingGeo, wingMat); wL.rotation.z = Math.PI/2; wL.position.x = -0.02;
+  const wR = new THREE.Mesh(wingGeo, wingMat); wR.rotation.z = -Math.PI/2; wR.position.x = 0.02;
+  bird.add(wL, wR);
+  const beak = new THREE.Mesh(new THREE.ConeGeometry(0.008,0.02,4), mat(0xE8A23C));
+  beak.rotation.x = Math.PI/2; beak.position.set(0, 0.006, 0.026);
+  bird.add(beak);
+  bird.position.set(-0.14, WALL_TOP + 0.325, 0.03); // 屋根の頂上の稜線に乗せる
+  bird.rotation.y = 0.5;
+  bird.userData.baseY = bird.position.y;
+  g.add(bird);
+  g.userData.bird = bird;
+
+  // 反対側の壁に小さな丸窓(四角い窓と非対称にすることで、硬すぎない表情になる)
+  const roundFrame = new THREE.Mesh(new THREE.TorusGeometry(0.052, 0.012, 6, 12), mat(0x171719));
+  roundFrame.rotation.y = Math.PI/2;
+  roundFrame.position.set(0.361, WALL_TOP-0.22, -0.08);
+  g.add(roundFrame);
+  const roundGlass = new THREE.Mesh(new THREE.CircleGeometry(0.05, 12),
+    new THREE.MeshStandardMaterial({ color:0xC9A24A, emissive:0xC9A24A, emissiveIntensity:1.1, flatShading:true, side:THREE.DoubleSide }));
+  roundGlass.rotation.y = Math.PI/2;
+  roundGlass.position.set(0.358, WALL_TOP-0.22, -0.08);
+  g.add(roundGlass);
+
+  // ドア + 枠(枠が一段沈んで見えることで「作られたもの」の精度が上がる)
+  const doorGroup = new THREE.Group(); // 触れた時にここごとバウンスさせる
+  const doorFrame = new THREE.Mesh(new THREE.BoxGeometry(0.2,0.32,0.015), mat(0x171719));
+  doorFrame.position.set(0, WALL_BASE+0.16, 0.303);
+  doorGroup.add(doorFrame);
+  // ドア本体は蝶番(左端)を軸に開閉できるよう、別pivotに載せる
+  const doorSwing = new THREE.Group();
+  doorSwing.position.set(-0.08, WALL_BASE+0.14, 0.313);
+  const door = new THREE.Mesh(new THREE.BoxGeometry(0.16,0.28,0.025), mat(0x2A2A30));
+  door.position.set(0.08, 0, 0);
+  doorSwing.add(door);
+  const knob = new THREE.Mesh(new THREE.SphereGeometry(0.011,6,6), mat(0xC9A24A));
+  knob.position.set(0.135, 0, 0.015);
+  doorSwing.add(knob);
+  doorGroup.add(doorSwing);
+  g.add(doorGroup);
+  g.userData.doorGroup = doorGroup;
+  g.userData.doorSwing = doorSwing;
+
+  // 窓 + 枠
+  const winFrame = new THREE.Mesh(new THREE.BoxGeometry(0.18,0.18,0.015), mat(0x171719));
+  winFrame.position.set(0.2, WALL_TOP-0.16, 0.303);
+  g.add(winFrame);
+  const win = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.14,0.02), new THREE.MeshStandardMaterial({ color:ACCENT, emissive:ACCENT, emissiveIntensity:2.2, flatShading:true }));
+  win.position.set(0.2, WALL_TOP-0.16, 0.313);
+  g.add(win);
+  windowGlow = win;
+
+  // 窓辺のカーテン(風でごく僅かに揺れる)
+  const curtain = buildCurtain();
+  curtain.position.set(0.2, WALL_TOP-0.14, 0.333);
+  g.add(curtain);
+  shedCurtain = curtain;
+
+  // 壁の時計(実時間で針が動く)
+  const clock = buildClock();
+  clock.rotation.y = -Math.PI/2 + 0.05;
+  clock.position.set(-0.361, WALL_TOP-0.14, 0.05);
+  g.add(clock);
+  shedClock = clock;
+
+  // MVが増えるたびに壁のポスターが1枚増える
+  MVS.forEach((_, i) => {
+    const poster = new THREE.Mesh(new THREE.PlaneGeometry(0.13,0.17), mat(i%2? 0xB8895B : 0x5B7CA8));
+    poster.position.set(-0.361, WALL_CENTER, -0.12 - i*0.16);
+    poster.rotation.y = Math.PI/2;
+    g.add(poster);
+  });
+
+  g.userData.doorWorldOffset = new THREE.Vector3(0, WALL_BASE+0.14, 0.4);
+  g.userData.baseY = FOUND_H; // 島面に合わせて外側からこの値ぶん埋める
+  return g;
+}
+
+function buildAntenna(){
+  const g = new THREE.Group();
+  const mast = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.025,0.55,6), mat(SLATE));
+  mast.position.y = 0.275; g.add(mast);
+  const dish = new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.16,0.02,10), mat(CREAM));
+  dish.position.y = 0.56; dish.rotation.x = THREE.MathUtils.degToRad(50);
+  g.add(dish);
+  const nub = new THREE.Mesh(new THREE.SphereGeometry(0.02,6,6), mat(ACCENT));
+  nub.position.set(0,0.62,0.09); g.add(nub);
+  return g;
+}
+let topDisc = null; // 常時ゆっくり回転させる(静かな生命感)
+function buildDiscs(){
+  const g = new THREE.Group();
+  let y = 0.0175; // 一番下のレコードの底がちょうど地面(local y=0)に着くように
+  const n = Math.max(3, RELEASES.length + 2); // 曲が増えるとレコードが1枚増える
+  const LABEL_COLORS = [0xE7A6C4, 0xF0D48A, 0x8AB4E8, 0xE9EAEA, 0xC98A5C];
+  for (let i=0;i<n;i++){
+    const dx = (Math.random()-.5)*0.06, dz = (Math.random()-.5)*0.06;
+    const d = new THREE.Mesh(new THREE.CylinderGeometry(0.19,0.19,0.035,14), mat(i%2? CREAM : 0x3a3a44));
+    d.position.set(dx, y, dz);
+    d.rotation.y = Math.random()*Math.PI;
+    g.add(d);
+    // レーベル(中心の丸いシール)。ずらして積んだ縁からわずかに覗くことで、
+    // 「同じ大きさの円盤の塔」ではなく「レコード盤」だと一目で分かる手がかりになる
+    const label = new THREE.Mesh(new THREE.CylinderGeometry(0.062,0.062,0.006,12), mat(LABEL_COLORS[i % LABEL_COLORS.length]));
+    label.position.set(dx, y + 0.0175 + 0.004, dz);
+    g.add(label);
+    if (i === n-1) topDisc = d;
+    y += 0.04;
+  }
+  // 山に立てかけたジャケット(スリーブ)。積んだ円盤だけでなく、収集して
+  // 並べてあるコレクションらしさを足す
+  const SLEEVE_COLORS = [0x8AB4E8, 0xC98A5C, 0xE7A6C4];
+  SLEEVE_COLORS.forEach((c, i) => {
+    const sleeve = new THREE.Mesh(new THREE.BoxGeometry(0.34,0.34,0.018), mat(c));
+    sleeve.position.set(-0.31 + i*0.05, 0.19, 0.22 + i*0.035);
+    sleeve.rotation.y = Math.PI/2 + 0.3;
+    sleeve.rotation.z = 0.16 - i*0.06;
+    g.add(sleeve);
+  });
+  // 小さなスピーカーを一対、レコードの脇に
+  [-0.32, 0.32].forEach(x => {
+    const sp = new THREE.Mesh(new THREE.BoxGeometry(0.14,0.22,0.14), mat(0x28282f));
+    sp.position.set(x, 0.11, -0.08);
+    const cone = new THREE.Mesh(new THREE.CylinderGeometry(0.045,0.045,0.02,12), mat(SLATE));
+    cone.rotation.x = Math.PI/2; cone.position.set(x, 0.15, -0.005);
+    g.add(sp, cone);
+  });
+  return g;
+}
+function buildCrate(){
+  const g = new THREE.Group();
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.42,0.36,0.42), mat(CREAM));
+  box.position.y = 0.18; g.add(box);
+  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(box.geometry), new THREE.LineBasicMaterial({ color:0x8d8676 }));
+  edges.position.copy(box.position); g.add(edges);
+  // ステッカー(小さな色の差し色)
+  [[NEON_PINK,0.06],[ACCENT,-0.08]].forEach(([c,ox]) => {
+    const s = new THREE.Mesh(new THREE.PlaneGeometry(0.05,0.05), new THREE.MeshBasicMaterial({ color:c }));
+    s.position.set(ox, 0.22, 0.211); g.add(s);
+  });
+  // 積まれた本
+  const books = new THREE.Group();
+  const bookCols = [0xB25B4A, 0x4A6B8A, CREAM];
+  let by = 0;
+  bookCols.forEach((c,i) => {
+    const h = 0.035 + (i%2)*0.012;
+    const b = new THREE.Mesh(new THREE.BoxGeometry(0.26 - i*0.02, h, 0.18), mat(c));
+    b.position.set(0.02*i, by + h/2, 0); by += h;
+    books.add(b);
+  });
+  books.position.set(0.09, 0.36, 0.06);
+  books.rotation.y = 0.3;
+  g.add(books);
+  // 写真立て(クレートの上に立てかけた1枚)
+  const frame = new THREE.Mesh(new THREE.BoxGeometry(0.1,0.13,0.01), mat(0x1c1c22));
+  const photo = new THREE.Mesh(new THREE.PlaneGeometry(0.08,0.11), mat(0x8fa4c9));
+  photo.position.z = 0.006;
+  frame.add(photo);
+  frame.position.set(-0.1, 0.36+0.065, 0.1);
+  frame.rotation.y = 0.6; frame.rotation.x = -0.25;
+  g.add(frame);
+  // 賞を獲るたびにトロフィーが1つ増える(AWARDSが空ならまだ何も置かれない)
+  AWARDS.forEach((_, i) => {
+    const cup = new THREE.Group();
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.03,0.012,10), mat(0x2c2317));
+    const body = new THREE.Mesh(new THREE.CylinderGeometry(0.022,0.014,0.05,10), mat(0xC9A24A));
+    body.position.y = 0.031;
+    const cupTop = new THREE.Mesh(new THREE.SphereGeometry(0.022,10,8,0,Math.PI*2,0,Math.PI/1.8), mat(0xC9A24A));
+    cupTop.position.y = 0.058;
+    cup.add(base, body, cupTop);
+    cup.position.set(-0.14 + i*0.09, 0.36, -0.12);
+    g.add(cup);
+  });
+  return g;
+}
+function buildLamp(){
+  const g = new THREE.Group();
+  const base = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.06,0.02,10), mat(0x2c2c33));
+  base.position.y = 0.01; // 底面がちょうど地面に着くように(半分埋まっていたのを補正)
+  g.add(base);
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,0.28,6), mat(0x3a3a42));
+  arm.position.y = 0.15; arm.rotation.z = 0.2; g.add(arm);
+  const shade = new THREE.Mesh(new THREE.ConeGeometry(0.075,0.09,10,1,true), new THREE.MeshStandardMaterial({ color:LAMP_WARM, emissive:LAMP_WARM, emissiveIntensity:1.8, flatShading:true, side:THREE.DoubleSide }));
+  shade.position.set(0.09, 0.3, 0); shade.rotation.x = Math.PI;
+  g.add(shade);
+  g.userData.lampWorldY = 0.3;
+  return g;
+}
+function buildPlant(){
+  const g = new THREE.Group();
+  const pot = new THREE.Mesh(new THREE.CylinderGeometry(0.05,0.04,0.07,8), mat(0x8a5a3f));
+  pot.position.y = 0.035; g.add(pot);
+  for (let i=0;i<4;i++){
+    const leaf = new THREE.Mesh(new THREE.ConeGeometry(0.02,0.14,5), mat(MOSS));
+    const a = (i/4)*Math.PI*2;
+    leaf.position.set(Math.sin(a)*0.02, 0.13, Math.cos(a)*0.02);
+    leaf.rotation.z = Math.sin(a)*0.35; leaf.rotation.x = Math.cos(a)*0.35;
+    g.add(leaf);
+  }
+  return g;
+}
+function buildClock(){
+  const g = new THREE.Group();
+  const face = new THREE.Mesh(new THREE.CylinderGeometry(0.07,0.07,0.015,16), mat(CREAM));
+  face.rotation.x = Math.PI/2; g.add(face);
+  const hourHand = new THREE.Mesh(new THREE.BoxGeometry(0.006,0.036,0.006), mat(CHARCOAL));
+  hourHand.position.set(0,0.018,0.012); hourHand.geometry.translate(0,0.018,0);
+  const minHand = new THREE.Mesh(new THREE.BoxGeometry(0.005,0.05,0.005), mat(CHARCOAL));
+  minHand.position.set(0,0.025,0.012); minHand.geometry.translate(0,0.025,0);
+  g.add(hourHand, minHand);
+  g.userData.hourHand = hourHand; g.userData.minHand = minHand;
+  return g;
+}
+function buildCurtain(){
+  const g = new THREE.Group();
+  const mkPanel = (side) => {
+    const p = new THREE.Mesh(new THREE.PlaneGeometry(0.05,0.17,4,4), new THREE.MeshStandardMaterial({ color:0xc9603f, flatShading:true, side:THREE.DoubleSide }));
+    p.position.set(side*0.085, -0.005, 0.025);
+    return p;
+  };
+  const l = mkPanel(-1), r = mkPanel(1);
+  g.add(l, r);
+  g.userData.panels = [l, r];
+  return g;
+}
+function buildNeonSign(){
+  const g = new THREE.Group();
+  const bar = new THREE.Mesh(new THREE.BoxGeometry(0.16,0.03,0.02), new THREE.MeshStandardMaterial({ color:NEON_PINK, emissive:NEON_PINK, emissiveIntensity:2.0, flatShading:true }));
+  g.add(bar);
+  return g;
+}
+function buildMailbox(){
+  const g = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.03,0.5,6), mat(SLATE));
+  post.position.y = 0.25; g.add(post);
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.09,0.09,0.22,10,1,false,0,Math.PI), mat(ACCENT));
+  head.rotation.z = Math.PI/2; head.position.set(0,0.52,0);
+  g.add(head);
+  // 旗は根元(下端)を軸に立ち上がるよう、pivotに載せる
+  const flagPivot = new THREE.Group();
+  flagPivot.position.set(0.1, 0.455, 0.1);
+  const flag = new THREE.Mesh(new THREE.BoxGeometry(0.02,0.09,0.06), mat(CREAM));
+  flag.position.y = 0.045;
+  flagPivot.add(flag);
+  g.add(flagPivot);
+  g.userData.flagPivot = flagPivot;
+  return g;
+}
+function buildSignpost(){
+  const g = new THREE.Group();
+  const post = new THREE.Mesh(new THREE.CylinderGeometry(0.025,0.03,0.6,6), mat(SLATE));
+  post.position.y = 0.3; g.add(post);
+  const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.26,0.09,0.02), mat(CREAM));
+  p1.position.set(0.12,0.46,0); p1.rotation.z = THREE.MathUtils.degToRad(-6);
+  g.add(p1);
+  const p2 = p1.clone(); p2.position.set(-0.1,0.34,0); p2.rotation.z = THREE.MathUtils.degToRad(5);
+  g.add(p2);
+  return g;
+}
+function buildDiary(){
+  const g = new THREE.Group();
+  const cover = new THREE.Mesh(new THREE.BoxGeometry(0.24,0.045,0.18), mat(0x8B5A6B));
+  cover.position.y = 0.0225; g.add(cover);
+  const pages = new THREE.Mesh(new THREE.BoxGeometry(0.21,0.032,0.15), mat(0xF0EAD8));
+  pages.position.y = 0.048; g.add(pages);
+  const ribbon = new THREE.Mesh(new THREE.BoxGeometry(0.014,0.01,0.23), mat(0xE7A6C4));
+  ribbon.position.set(0.06, 0.07, 0); g.add(ribbon);
+  const pen = new THREE.Mesh(new THREE.CylinderGeometry(0.006,0.006,0.17,6), mat(0x2c2c33));
+  pen.rotation.z = Math.PI/2.35; pen.rotation.y = 0.3;
+  pen.position.set(0.02, 0.078, 0.13); g.add(pen);
+  const nib = new THREE.Mesh(new THREE.ConeGeometry(0.006,0.02,5), mat(0xC9A24A));
+  nib.rotation.copy(pen.rotation); nib.position.set(-0.045, 0.048, 0.16);
+  g.add(nib);
+  g.userData.pen = pen; g.userData.nib = nib;
+  return g;
+}
+// 三脚に据えられたカメラ。星や月を撮るために誰かがここに置いていった、という気配
+function buildCamera(){
+  const g = new THREE.Group();
+  const legC = 0x2c2c33;
+  for (let i=0;i<3;i++){
+    const a = (i/3)*Math.PI*2;
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.011,0.34,5), mat(legC));
+    leg.position.set(Math.sin(a)*0.05, 0.17, Math.cos(a)*0.05);
+    leg.rotation.x = Math.cos(a)*0.34;
+    leg.rotation.z = -Math.sin(a)*0.34;
+    g.add(leg);
+  }
+  const head = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.022,0.03,8), mat(0x1c1c22));
+  head.position.y = 0.335; g.add(head);
+  // 本体は空を撮るため、少しだけ上を向けてある
+  const body = new THREE.Group();
+  body.position.y = 0.36;
+  body.rotation.x = -0.5;
+  const box = new THREE.Mesh(new THREE.BoxGeometry(0.09,0.06,0.07), mat(0x232328));
+  body.add(box);
+  const lens = new THREE.Mesh(new THREE.CylinderGeometry(0.026,0.03,0.06,10), mat(0x111114));
+  lens.rotation.x = Math.PI/2; lens.position.z = 0.06;
+  body.add(lens);
+  const lensGlass = new THREE.Mesh(new THREE.CircleGeometry(0.024,10),
+    new THREE.MeshStandardMaterial({ color:0x3a5a7a, emissive:0x3a5a7a, emissiveIntensity:0.6, flatShading:true }));
+  lensGlass.rotation.x = Math.PI/2; lensGlass.position.z = 0.091;
+  body.add(lensGlass);
+  const led = new THREE.Mesh(new THREE.SphereGeometry(0.006,6,6),
+    new THREE.MeshStandardMaterial({ color:0xff3b30, emissive:0xff3b30, emissiveIntensity:1.6, flatShading:true }));
+  led.position.set(-0.03, 0.02, -0.036);
+  body.add(led);
+  g.add(body);
+  g.userData.body = body; g.userData.lensGlass = lensGlass; g.userData.led = led;
+  return g;
+}
+function buildTree(){
+  const g = new THREE.Group();
+  const trunk = new THREE.Mesh(new THREE.CylinderGeometry(0.02,0.03,0.18,5), mat(0x3a3226));
+  trunk.position.y = 0.09; g.add(trunk);
+  const top = new THREE.Mesh(new THREE.IcosahedronGeometry(0.13,0), mat(0x2E4A4A));
+  top.position.y = 0.24; g.add(top);
+  g.userData.sway = top; // 風で少し揺れる部分
+  return g;
+}
+// 風でゆれる草の一叢。丘らしい生命感の中心
+function buildGrassTuft(seed){
+  const g = new THREE.Group();
+  let s = seed;
+  const rnd = () => { s = (s*16807) % 2147483647; return (s/2147483647); };
+  const n = 4 + Math.floor(rnd()*3);
+  const blades = [];
+  for (let i=0;i<n;i++){
+    const h = 0.05 + rnd()*0.05;
+    const blade = new THREE.Mesh(new THREE.ConeGeometry(0.006, h, 3), mat(0x3d6b4a));
+    const a = rnd()*Math.PI*2, r = rnd()*0.025;
+    blade.position.set(Math.cos(a)*r, h/2, Math.sin(a)*r);
+    blade.rotation.z = (rnd()-.5)*0.3;
+    blade.userData.baseX = (rnd()-.5)*0.3;
+    blade.rotation.x = blade.userData.baseX;
+    blade.userData.sp = 0.6 + rnd()*0.6;
+    blade.userData.ph = rnd()*10;
+    g.add(blade);
+    blades.push(blade);
+  }
+  g.userData.blades = blades;
+  return g;
+}
+
+/* ---- ここから「生活の痕跡」— 機能を持たない、ただそこにある物 ---- */
+
+function buildBicycle(){
+  const g = new THREE.Group();
+  const frameC = 0x8B3A3A, wheelC = 0x232328;
+  const wheelGeo = new THREE.TorusGeometry(0.075, 0.011, 6, 14);
+  const wF = new THREE.Mesh(wheelGeo, mat(wheelC)); wF.position.set(0.11, 0.08, 0); g.add(wF);
+  const wB = new THREE.Mesh(wheelGeo, mat(wheelC)); wB.position.set(-0.11, 0.08, 0); g.add(wB);
+  const bar1 = new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.24,5), mat(frameC));
+  bar1.position.set(0,0.13,0); bar1.rotation.z = THREE.MathUtils.degToRad(20); g.add(bar1);
+  const bar2 = new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.15,5), mat(frameC));
+  bar2.position.set(0.06,0.15,0); bar2.rotation.z = THREE.MathUtils.degToRad(-58); g.add(bar2);
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.05,0.012,0.02), mat(0x1c1c1f));
+  seat.position.set(-0.08,0.225,0); g.add(seat);
+  const handleV = new THREE.Mesh(new THREE.CylinderGeometry(0.007,0.007,0.09,5), mat(frameC));
+  handleV.position.set(0.11,0.18,0); g.add(handleV);
+  const handleH = new THREE.Mesh(new THREE.CylinderGeometry(0.007,0.007,0.08,5), mat(0x1c1c1f));
+  handleH.position.set(0.11,0.225,0); handleH.rotation.x = Math.PI/2; g.add(handleH);
+  return g;
+}
+
+function buildClothesline(){
+  const g = new THREE.Group();
+  const postL = new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.015,0.34,6), mat(SLATE));
+  postL.position.set(-0.24,0.17,0); g.add(postL);
+  const postR = postL.clone(); postR.position.x = 0.24; g.add(postR);
+  const line = new THREE.Mesh(new THREE.CylinderGeometry(0.003,0.003,0.5,4), mat(0x3a3a3f));
+  line.rotation.z = Math.PI/2; line.position.set(0,0.33,0); g.add(line);
+  const cloth1 = new THREE.Mesh(new THREE.PlaneGeometry(0.09,0.12), mat(CREAM, {side:THREE.DoubleSide}));
+  cloth1.position.set(-0.09,0.265,0);
+  const cloth2 = new THREE.Mesh(new THREE.PlaneGeometry(0.07,0.1), mat(0x6B8CAE, {side:THREE.DoubleSide}));
+  cloth2.position.set(0.1,0.27,0);
+  g.add(cloth1, cloth2);
+  g.userData.cloths = [cloth1, cloth2];
+  return g;
+}
+
+function buildBench(){
+  const g = new THREE.Group();
+  const woodC = 0x8a6a4a, legC = 0x2c2c33;
+  const seat = new THREE.Mesh(new THREE.BoxGeometry(0.28,0.02,0.1), mat(woodC));
+  seat.position.y = 0.1; g.add(seat);
+  const back = new THREE.Mesh(new THREE.BoxGeometry(0.28,0.09,0.015), mat(woodC));
+  back.position.set(0,0.15,-0.045); g.add(back);
+  [-0.11,0.11].forEach(x => [-0.035,0.035].forEach(z => {
+    const leg = new THREE.Mesh(new THREE.CylinderGeometry(0.008,0.008,0.1,5), mat(legC));
+    leg.position.set(x,0.05,z); g.add(leg);
+  }));
+  // ライブが決まったら、ベンチにチケットが1枚置かれる
+  if (LIVES.length){
+    const ticket = new THREE.Mesh(new THREE.PlaneGeometry(0.09,0.045), mat(0xE7C9D6, { side:THREE.DoubleSide }));
+    ticket.rotation.x = -Math.PI/2; ticket.rotation.z = 0.4;
+    ticket.position.set(0.06, 0.111, 0.01);
+    g.add(ticket);
+  }
+  return g;
+}
+
+function buildBoxes(){
+  const g = new THREE.Group();
+  const c = 0xC9A876;
+  const b1 = new THREE.Mesh(new THREE.BoxGeometry(0.16,0.14,0.14), mat(c));
+  b1.position.y = 0.07; g.add(b1);
+  const tape = new THREE.Mesh(new THREE.BoxGeometry(0.161,0.02,0.141), mat(0x8a7550));
+  tape.position.y = 0.07; g.add(tape);
+  const b2 = new THREE.Mesh(new THREE.BoxGeometry(0.12,0.11,0.12), mat(c));
+  b2.position.set(0.025,0.14+0.055,-0.01); b2.rotation.y = 0.3; g.add(b2);
+  return g;
+}
+
+const BUILDERS = { antenna:buildAntenna, discs:buildDiscs, crate:buildCrate, mailbox:buildMailbox, signpost:buildSignpost, diary:buildDiary, camera:buildCamera };
+
+/* ============================================================
+   丘を組み立てる(関数名・変数名は浮遊島の頃のまま流用している。
+   内部の呼び名が変わっても見た目や配置には影響しないため)
+   ============================================================ */
+const island = buildIsland();
+scene.add(island);
+// groundHeightAt()は最初の描画(renderer.render)より前、この直後から呼ばれ始める。
+// 描画が一度も走っていないとmatrixWorldが単位行列のままで、レイキャストが
+// スケール・回転前のローカル座標を見てしまう(=地表の高さが実際と大きくズレる)。
+// ここで明示的に確定させておけば、以降のgroundHeightAt()は常に正しい結果になる
+island.updateMatrixWorld(true);
+
+const shed = buildShed();
+shed.position.set(-0.15, groundHeightAt(-0.15, -0.15) - shed.userData.baseY, -0.15);
+shed.rotation.y = THREE.MathUtils.degToRad(18);
+scene.add(shed);
+
+const hotspots = []; // { id, group, marker, hit, data }
+
+function addHotspot(data){
+  let group;
+  if (data.isDoor){
+    group = new THREE.Group();
+    const p = shed.position.clone().add(shed.userData.doorWorldOffset.clone().applyEuler(shed.rotation));
+    group.position.copy(p);
+  } else {
+    const rad = THREE.MathUtils.degToRad(data.angle);
+    const x = Math.sin(rad) * data.radius, z = Math.cos(rad) * data.radius;
+    group = BUILDERS[data.id] ? BUILDERS[data.id]() : new THREE.Group();
+    group.position.set(x, groundHeightAt(x, z), z);
+    group.rotation.y = Math.random()*0.6 - 0.3;
+    scene.add(group);
+  }
+
+  // 物そのものを包む、うっすらしたオーラ(点の印ではなく)
+  const auraY = data.isDoor ? group.position.y + 0.17 : group.position.y + 0.22;
+  const auraSize = data.isDoor ? 0.46 : (data.id === 'diary' ? 0.68 : 0.58); // 日記は見つけにくい位置なので少し大きく
+  const marker = new THREE.Sprite(new THREE.SpriteMaterial({
+    map: glowTex, color: ACCENT, transparent:true, opacity:.42,
+    blending: THREE.AdditiveBlending, depthWrite:false,
+  }));
+  marker.scale.set(auraSize, auraSize, 1);
+  marker.position.set(group.position.x, auraY, group.position.z);
+  scene.add(marker);
+
+  // 当たり判定は印だけでなく物本体も覆う縦長カプセル(地面〜頭上まで)。
+  // これで「印」ではなく「物そのもの」に触れている感触になる
+  const hitTop = data.isDoor ? group.position.y + 0.36 : group.position.y + 0.58;
+  const hitH = hitTop - group.position.y + 0.14;
+  const hit = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.26, 0.32, hitH, 8),
+    new THREE.MeshBasicMaterial({ visible:false })
+  );
+  hit.position.set(group.position.x, group.position.y + hitH/2 - 0.05, group.position.z);
+  scene.add(hit);
+
+  // 接地の柔らかい影(擬似AO)。地に着いている実感を底上げする
+  const shadow = new THREE.Mesh(
+    new THREE.CircleGeometry(0.34, 16),
+    new THREE.MeshBasicMaterial({ color:0x000000, transparent:true, opacity:.34, depthWrite:false })
+  );
+  shadow.rotation.x = -Math.PI/2;
+  shadow.position.set(group.position.x, group.position.y + 0.004, group.position.z);
+  scene.add(shadow);
+
+  // バウンス対象(見た目)とワールド座標(波紋・演出の位置)は別物として持つ。
+  // ドアは小屋の子なのでローカル座標系が違うため
+  const bounceTarget = data.isDoor ? shed.userData.doorGroup : group;
+  const worldPos = new THREE.Vector3(group.position.x, group.position.y, group.position.z);
+  hotspots.push({ id:data.id, group:bounceTarget, worldPos, marker, hit, data, baseY:auraY, auraSize, hitTop, groundY:group.position.y, homeScale:bounceTarget.scale.clone() });
+}
+WORLD.forEach(addHotspot);
+
+/* 装飾用の非機能オブジェクト(木・ランプ・植物・ネオン) — 機能を持たない、ただの生活感 */
+const treeTops = [];
+[[1.17,110],[1.05,140]].forEach(([r,a]) => {
+  const tr = buildTree();
+  const rad = THREE.MathUtils.degToRad(a);
+  const x = Math.sin(rad)*r, z = Math.cos(rad)*r;
+  tr.position.set(x, groundHeightAt(x,z), z);
+  scene.add(tr);
+  treeTops.push(tr.userData.sway);
+});
+
+// 風でゆれる草。既存の物とは重ならないよう、隙間になりやすい角度・半径だけを選んである
+const grassTufts = [];
+const GRASS_SPOTS = [
+  [18,0.64],[78,0.58],[88,1.33],[128,0.64],[145,1.28],
+  [178,0.58],[188,0.73],[205,1.05],[235,0.64],[268,1.31],[278,0.58],
+  [305,0.64],[312,1.28],[335,0.58],[348,0.99],[8,1.05],[62,0.88],
+];
+GRASS_SPOTS.forEach(([a,r],i) => {
+  const tuft = buildGrassTuft(1000 + i*137);
+  const rad = THREE.MathUtils.degToRad(a);
+  const x = Math.sin(rad)*r, z = Math.cos(rad)*r;
+  tuft.position.set(x, groundHeightAt(x,z), z);
+  tuft.rotation.y = Math.random()*Math.PI*2;
+  scene.add(tuft);
+  grassTufts.push(tuft);
+});
+
+const lampY = groundHeightAt(-0.490, 0.641);
+const lampProp = buildLamp();
+lampProp.position.set(-0.490, lampY, 0.641);
+lampProp.rotation.y = 0.4;
+scene.add(lampProp);
+lampLight.position.set(-0.430, lampY + lampProp.userData.lampWorldY, 0.671);
+
+const plantY = groundHeightAt(0.187, 0.723);
+const plantProp = buildPlant();
+plantProp.position.set(0.187, plantY, 0.723);
+scene.add(plantProp);
+
+// プランターの脇に、小さな花(無機質な島に少しだけ可愛さを足すディテール)
+const FLOWER_COLORS = [0xE7A6C4, 0xF0D48A, 0xE9EAEA];
+FLOWER_COLORS.forEach((c, i) => {
+  const stem = new THREE.Mesh(new THREE.CylinderGeometry(0.004,0.004,0.05,4), mat(MOSS));
+  const bloom = new THREE.Mesh(new THREE.SphereGeometry(0.016,6,5), new THREE.MeshStandardMaterial({ color:c, flatShading:true }));
+  bloom.position.y = 0.028;
+  const fx = 0.187 + Math.cos(i*2.1)*0.09, fz = 0.723 + Math.sin(i*2.1)*0.09;
+  stem.position.set(fx, plantY+0.025, fz);
+  bloom.position.set(fx, plantY+0.05, fz);
+  scene.add(stem, bloom);
+});
+
+const neonY = groundHeightAt(0.805, 0.840);
+const neonProp = buildNeonSign();
+neonProp.position.set(0.805, neonY + 0.28, 0.840);
+neonProp.rotation.y = THREE.MathUtils.degToRad(-45);
+scene.add(neonProp);
+neonLight.position.set(0.805, neonY + 0.3, 0.840);
+
+/* 「暮らしの痕跡」— 触れられないが、そこに在ることが世界を生活の場にする小物たち */
+const bikeA = 192, bikeR = 1.19;
+const bikeRad = THREE.MathUtils.degToRad(bikeA);
+const bikeX = Math.sin(bikeRad)*bikeR, bikeZ = Math.cos(bikeRad)*bikeR;
+const bicycleProp = buildBicycle();
+bicycleProp.position.set(bikeX, groundHeightAt(bikeX,bikeZ), bikeZ);
+bicycleProp.rotation.y = bikeRad + Math.PI/2 + (Math.random()*0.4-0.2); // 縁に沿って立てかけてある向き
+scene.add(bicycleProp);
+
+const benchA = 250, benchR = 1.17;
+const benchRad = THREE.MathUtils.degToRad(benchA);
+const benchX = Math.sin(benchRad)*benchR, benchZ = Math.cos(benchRad)*benchR;
+const benchProp = buildBench();
+benchProp.position.set(benchX, groundHeightAt(benchX,benchZ), benchZ);
+benchProp.rotation.y = benchRad + (Math.random()*0.3-0.15); // 島の外、空の方を向いて座れるように
+scene.add(benchProp);
+
+const boxesA = 117, boxesR = 0.79;
+const boxesRad = THREE.MathUtils.degToRad(boxesA);
+const boxesX = Math.sin(boxesRad)*boxesR, boxesZ = Math.cos(boxesRad)*boxesR;
+const boxesProp = buildBoxes();
+boxesProp.position.set(boxesX, groundHeightAt(boxesX,boxesZ), boxesZ);
+boxesProp.rotation.y = Math.random()*Math.PI*2;
+scene.add(boxesProp);
+
+const clotheslineA = 68, clotheslineR = 1.20;
+const clotheslineRad = THREE.MathUtils.degToRad(clotheslineA);
+const clotheslineX = Math.sin(clotheslineRad)*clotheslineR, clotheslineZ = Math.cos(clotheslineRad)*clotheslineR;
+const clotheslineProp = buildClothesline();
+clotheslineProp.position.set(clotheslineX, groundHeightAt(clotheslineX,clotheslineZ), clotheslineZ);
+clotheslineProp.rotation.y = clotheslineRad + Math.PI/2; // 物干しは縁に沿わせて、島の輪郭を邪魔しない
+scene.add(clotheslineProp);
+const clotheslineCloths = clotheslineProp.userData.cloths;
+
+/* 小道の飛び石。小屋の戸口から、レコードの山の方へゆるくカーブする短い道 —
+   「行き先」ではなく「ここを誰かが歩く」という気配のためだけの、機能のない道 */
+const PATH_N = 6;
+for (let i=0;i<PATH_N;i++){
+  const p = i/(PATH_N-1);
+  const a = THREE.MathUtils.degToRad(THREE.MathUtils.lerp(-6, 32, p));
+  const r = THREE.MathUtils.lerp(0.3, 0.82, p);
+  const rock = new THREE.Mesh(
+    new THREE.CylinderGeometry(0.05+Math.random()*0.015, 0.055+Math.random()*0.015, 0.014, 7),
+    mat(0x88857c)
+  );
+  const pathX = Math.sin(a)*r, pathZ = Math.cos(a)*r;
+  rock.position.set(pathX, groundHeightAt(pathX,pathZ)+0.006, pathZ);
+  rock.rotation.y = Math.random()*Math.PI;
+  scene.add(rock);
+}
+
+/* 蛍(電子の小さな灯り) */
+const fireflies = [];
+for (let i=0;i<7;i++){
+  const f = new THREE.Mesh(new THREE.SphereGeometry(0.018,6,6), new THREE.MeshBasicMaterial({ color:0x8fb0ff }));
+  const a = Math.random()*Math.PI*2, r = 0.6+Math.random()*1.0;
+  f.userData = { baseX:Math.sin(a)*r, baseZ:Math.cos(a)*r, baseY:0.4+Math.random()*0.5, ph:Math.random()*10, sp:0.4+Math.random()*0.5 };
+  scene.add(f); fireflies.push(f);
+}
+
+/* 光にきらめくホコリ(ランプと窓のまわりだけ、ごく少量) */
+const dustGeo = new THREE.BufferGeometry();
+const DUST_N = 70;
+const dustPos = new Float32Array(DUST_N*3);
+const dustSeed = new Float32Array(DUST_N);
+for (let i=0;i<DUST_N;i++){
+  const nearLamp = i < DUST_N*0.5;
+  const cx = nearLamp ? -0.4 : 0.15, cz = nearLamp ? 0.56 : 0.62;
+  dustPos[i*3]   = cx + (Math.random()-.5)*0.4;
+  dustPos[i*3+1] = 0.35 + Math.random()*0.5;
+  dustPos[i*3+2] = cz + (Math.random()-.5)*0.4;
+  dustSeed[i] = Math.random()*10;
+}
+dustGeo.setAttribute('position', new THREE.BufferAttribute(dustPos,3));
+const dust = new THREE.Points(dustGeo, new THREE.PointsMaterial({ color:0xffdbb0, size:0.012, transparent:true, opacity:.55, depthWrite:false }));
+scene.add(dust);
+
+/* 遠くをゆっくり流れる灯り(街の明かり/船のような、遠景の生命感) */
+const distantLights = [];
+for (let i=0;i<3;i++){
+  const dl = new THREE.Mesh(new THREE.SphereGeometry(0.03,6,6), new THREE.MeshBasicMaterial({ color:0xbcd0ff, transparent:true, opacity:.7 }));
+  dl.userData = { r: 9+Math.random()*5, y: 1.2+Math.random()*1.6, sp: 0.02+Math.random()*0.02, ph: Math.random()*Math.PI*2 };
+  scene.add(dl); distantLights.push(dl);
+}
+
+/* ごく稀に流れる星(夜/朝夕だけ。静かな驚き)。配列にしてあるのは、月を
+   見つけた人へのごほうびで一度に何本も流すことがあるため */
+const shootingStars = [];
+function spawnShootingStar(){
+  const a = Math.random()*Math.PI*2, r = 15+Math.random()*6, y0 = 5+Math.random()*3;
+  const start = new THREE.Vector3(Math.cos(a)*r, y0, Math.sin(a)*r);
+  const end = start.clone().add(new THREE.Vector3((Math.random()-.5)*9, -3-Math.random()*2, (Math.random()-.5)*9));
+  const mat = new THREE.SpriteMaterial({ map:glowTex, color:0xffffff, transparent:true, opacity:0, blending:THREE.AdditiveBlending, depthWrite:false, fog:false });
+  const spr = new THREE.Sprite(mat);
+  spr.scale.set(0.32, 0.32, 1);
+  spr.position.copy(start);
+  scene.add(spr);
+  shootingStars.push({ spr, start, end, t:0, dur:520 + Math.random()*320 });
+}
+
+/* 今日の天気(日付から決定的に算出。毎回変わらず、日が変われば変わる) */
+function isRainingToday(){
+  const d = new Date(); const key = d.getFullYear()*372 + d.getMonth()*31 + d.getDate();
+  let h = key; h = (h*2654435761) % 2**32;
+  return (h % 100) < 22; // だいたい5日に1日くらい
+}
+const raining = isRainingToday();
+let rain = null;
+let stMsgWeatherNote = null;
+if (raining){
+  const rainGeo = new THREE.BufferGeometry();
+  const RAIN_N = 220;
+  const rainPos = new Float32Array(RAIN_N*3);
+  for (let i=0;i<RAIN_N;i++){
+    rainPos[i*3]   = (Math.random()-.5)*6;
+    rainPos[i*3+1] = Math.random()*4;
+    rainPos[i*3+2] = (Math.random()-.5)*6;
+  }
+  rainGeo.setAttribute('position', new THREE.BufferAttribute(rainPos,3));
+  rain = new THREE.Points(rainGeo, new THREE.PointsMaterial({ color:0x9fb3d9, size:0.02, transparent:true, opacity:.4 }));
+  scene.add(rain);
+  scene.fog.density = 0.075;
+  stMsgWeatherNote = '本日、この丘は雨';
+}
+
+/* ============================================================
+   訪問済み(記憶)
+   ============================================================ */
+let visited = new Set();
+try{ visited = new Set(JSON.parse(localStorage.getItem('kzk-visited') || '[]')); }catch(e){}
+function refreshVisitedLook(){
+  for (const h of hotspots){
+    const seen = visited.has(h.id);
+    h.marker.material.opacity = seen ? 0.2 : 0.42;
+    h.marker.material.color.set(seen ? 0x6b7280 : ACCENT);
+  }
+}
+function markVisited(id){
+  visited.add(id);
+  try{ localStorage.setItem('kzk-visited', JSON.stringify([...visited])); }catch(e){}
+  refreshVisitedLook();
+}
+refreshVisitedLook();
+
+/* ============================================================
+   支援技術用リストを同じデータから生成
+   ============================================================ */
+{
+  const ul = document.getElementById('a11yItems');
+  WORLD.forEach(d => {
+    const li = document.createElement('li');
+    const a = document.createElement('a');
+    a.href = '#'; a.textContent = d.label + '(' + d.title + ')';
+    a.addEventListener('click', e => { e.preventDefault(); openPanel(d); });
+    li.appendChild(a); ul.appendChild(li);
+  });
+}
+
+/* ============================================================
+   パネル
+   ============================================================ */
+const overlay = document.getElementById('overlay');
+const panel = document.getElementById('panel');
+const panelFile = document.getElementById('panelFile');
+const panelBody = document.getElementById('panelBody');
+const panelClose = document.getElementById('panelClose');
+let lastTrigger = null;
+let flying = false;
+
+function openPanel(data, triggerEl){
+  lastTrigger = triggerEl || null;
+  panel.style.transform = '';               // 前回のドラッグ位置を捨てて、毎回定位置から開く
+  panelOffset.x = 0; panelOffset.y = 0;
+  panelFile.textContent = data.file;
+  panelBody.innerHTML = `<span class="tag">${data.tag}</span><h3 id="panelTitleText">${data.title}</h3>${data.html}`;
+  overlay.classList.add('on');
+  panel.classList.add('on');
+  panelClose.focus();
+  markVisited(data.id);
+}
+function closePanel(){
+  overlay.classList.remove('on');
+  panel.classList.remove('on');
+  if (lastTrigger && lastTrigger.focus) lastTrigger.focus();
+  else renderer.domElement.focus();
+  flyToDefault();
+  // モッシュはこのパネルの一時的な痕跡なので、閉じたら一緒に消す
+  moshCells.length = 0;
+  tctx.clearRect(0, 0, trailcv.width, trailcv.height);
+}
+overlay.addEventListener('click', closePanel);
+panelClose.addEventListener('click', closePanel);
+addEventListener('keydown', e => { if (e.key === 'Escape' && panel.classList.contains('on')) closePanel(); });
+
+/* ============================================================
+   パネルは島の外に浮かぶ「モニター」。掴んで動かすと、その軌跡が
+   本物のデータモッシュ(動きベクトルを持ったブロックがピクセルを
+   運び続けて溶ける)になって空間に残る
+   ============================================================ */
+const trailcv = document.getElementById('trailcv');
+const tctx = trailcv.getContext('2d');
+// スマホは解像度を落とす(ピクセル数は2乗で効くので、ここが一番重い)
+const DPR2 = Math.min(devicePixelRatio, isLite ? 1 : 2);
+const MOSH_CAP = isLite ? 45 : 140;
+let moshActive = false; // 何もない時は毎フレームの全画面フェードすら省く
+function trailSize(){
+  const w = innerWidth*DPR2, h = innerHeight*DPR2;
+  if (trailcv.width === w && trailcv.height === h) return;
+  let keep = null;
+  if (trailcv.width && trailcv.height){
+    keep = document.createElement('canvas');
+    keep.width = trailcv.width; keep.height = trailcv.height;
+    keep.getContext('2d').drawImage(trailcv, 0, 0);
+  }
+  trailcv.width = w; trailcv.height = h;
+  if (keep) tctx.drawImage(keep, 0, 0);
+}
+trailSize();
+addEventListener('resize', trailSize);
+
+function stampPanelFacsimile(){
+  moshActive = true; // 何か刷った以上、フェード処理を必ず回す(消し忘れ防止)
+  const r = panel.getBoundingClientRect();
+  const x=r.left*DPR2, y=r.top*DPR2, w=r.width*DPR2, h=r.height*DPR2, HEAD=31*DPR2;
+  tctx.fillStyle = '#111116'; tctx.fillRect(x,y,w,h);
+  tctx.strokeStyle = '#26262f'; tctx.lineWidth = DPR2; tctx.strokeRect(x,y,w,h);
+  tctx.fillStyle = '#4C6FFF'; tctx.fillRect(x,y,w,HEAD);
+  tctx.fillStyle = 'rgba(255,255,255,.85)';
+  tctx.fillRect(x+22*DPR2, y+HEAD*0.42, 66*DPR2, 4*DPR2);
+  tctx.font = (10*DPR2)+'px "Fira Mono", monospace'; tctx.textBaseline = 'top';
+  const GL = '#%*+=-:./\\<>[]{}01';
+  const cols = Math.max(4, ((w-44*DPR2)/(6.2*DPR2))|0);
+  const rows = Math.min(6, Math.max(2, ((h-HEAD-24*DPR2)/(24*DPR2))|0));
+  for (let i=0;i<rows;i++){
+    let str = '';
+    for (let j=0;j<cols;j++) str += Math.random()<.25 ? ' ' : GL[Math.random()*GL.length|0];
+    tctx.fillStyle = i===0 ? 'rgba(236,232,224,.55)' : 'rgba(236,232,224,.22)';
+    tctx.fillText(str, x+22*DPR2, y+HEAD+18*DPR2+i*24*DPR2);
+  }
+}
+const moshCells = [];
+function spawnMoshCells(vx, vy, n){
+  const r = panel.getBoundingClientRect();
+  const BLK = 16;
+  if (isLite) n = Math.min(n, 2); // スマホは1回のドラッグ移動で撒く数を絞る
+  for (let i=0;i<n;i++){
+    if (moshCells.length >= MOSH_CAP) moshCells.shift();
+    const cw = BLK*(1+(Math.random()*3|0))*DPR2, ch = BLK*(1+(Math.random()*2|0))*DPR2;
+    moshCells.push({
+      x:(r.left + Math.random()*r.width)*DPR2 - cw/2,
+      y:(r.top + Math.random()*r.height)*DPR2 - ch/2,
+      w:cw, h:ch,
+      vx: vx*(0.5+Math.random()*0.9)*DPR2, vy: vy*(0.5+Math.random()*0.9)*DPR2,
+      life: 36 + Math.random()*70 | 0,
+    });
+  }
+  moshActive = true;
+}
+function moshLoop(){
+  // 何も動いていない時は、重い全画面フェードすら回さない
+  if (moshActive){
+    tctx.globalCompositeOperation = 'destination-out';
+    tctx.fillStyle = 'rgba(0,0,0,0.0035)';
+    tctx.fillRect(0,0,trailcv.width,trailcv.height);
+    tctx.globalCompositeOperation = 'source-over';
+    for (let i=moshCells.length-1;i>=0;i--){
+      const c = moshCells[i];
+      const nx = c.x+c.vx, ny = c.y+c.vy;
+      tctx.drawImage(trailcv, c.x, c.y, c.w, c.h, nx, ny, c.w, c.h);
+      if (Math.random() < .12){
+        tctx.fillStyle = Math.random() < .6 ? 'rgba(76,111,255,.12)' : 'rgba(255,63,160,.09)';
+        tctx.fillRect(nx, ny + (Math.random()*c.h|0), c.w, 2*DPR2);
+      }
+      c.x = nx; c.y = ny; c.vx *= 0.985; c.vy = c.vy*0.985 + 0.05*DPR2;
+      if (--c.life <= 0 || c.y > trailcv.height || c.y+c.h < 0) moshCells.splice(i,1);
+    }
+    if (moshCells.length === 0) moshActive = false; // 落ち着いたら止める。次の一滴でまた起きる
+  }
+  requestAnimationFrame(moshLoop);
+}
+moshLoop();
+
+const panelHead = panel.querySelector('.phead');
+const panelOffset = { x:0, y:0 };
+let pDragging = false, psx=0, psy=0, pox=0, poy=0, plx=0, ply=0;
+panelHead.addEventListener('pointerdown', e => {
+  if (e.target.closest('button')) return;
+  pDragging = true; panel.classList.add('dragging');
+  psx = e.clientX; psy = e.clientY; pox = panelOffset.x; poy = panelOffset.y;
+  plx = e.clientX; ply = e.clientY;
+  panelHead.setPointerCapture(e.pointerId);
+  if (!reduced) stampPanelFacsimile();
+});
+let moveSkip = 0;
+panelHead.addEventListener('pointermove', e => {
+  if (!pDragging) return;
+  const dx = e.clientX - psx, dy = e.clientY - psy;
+  const vx = e.clientX - plx, vy = e.clientY - ply;
+  plx = e.clientX; ply = e.clientY;
+  // スマホは指の移動イベントがかなり頻繁に来るので、1つ飛ばしで負荷を抑える
+  const skip = isLite && (++moveSkip % 2 === 0);
+  if (!reduced && !skip && (Math.abs(vx)+Math.abs(vy) > 2)){
+    stampPanelFacsimile();
+    spawnMoshCells(vx, vy, 2 + Math.min(4, (Math.abs(vx)+Math.abs(vy)) >> 3));
+  }
+  panelOffset.x = pox+dx; panelOffset.y = poy+dy;
+  panel.style.transform = `translate(${panelOffset.x}px, ${panelOffset.y}px)`;
+});
+function stopPanelDrag(){ pDragging = false; panel.classList.remove('dragging'); }
+panelHead.addEventListener('pointerup', stopPanelDrag);
+panelHead.addEventListener('pointercancel', stopPanelDrag);
+
+document.getElementById('hudContact').addEventListener('click', e => {
+  e.preventDefault();
+  const d = WORLD.find(w => w.id === 'mailbox');
+  flyTo(hotspots.find(h => h.id === 'mailbox'));
+  openPanel(d);
+});
+
+/* ============================================================
+   カメラ演出(クリックした物へ寄る)
+   ============================================================ */
+let camAnim = null;
+function flyTo(h){
+  flying = true; controls.enabled = false; controls.autoRotate = false;
+  const dir = new THREE.Vector3().subVectors(camera.position, controls.target).normalize();
+  const targetLook = h.marker.position.clone();
+  const targetPos = targetLook.clone().add(dir.multiplyScalar(1.6)).add(new THREE.Vector3(0,0.25,0));
+  camAnim = { fromPos:camera.position.clone(), toPos:targetPos, fromLook:controls.target.clone(), toLook:targetLook, t:0, dur: reduced?1:900 };
+}
+function flyToDefault(){
+  flying = true; controls.enabled = false;
+  camAnim = { fromPos:camera.position.clone(), toPos:DEFAULT_CAM_POS.clone(), fromLook:controls.target.clone(), toLook:DEFAULT_TARGET.clone(), t:0, dur: reduced?1:800,
+    onDone(){ controls.enabled = true; flying = false; pauseAutoRotate(); } };
+}
+function easeInOutCubic(t){ return t<0.5 ? 4*t*t*t : 1-Math.pow(-2*t+2,3)/2; }
+
+/* ============================================================
+   触れた手応え — 物そのものが弾む(印だけが反応するのではなく)
+   ============================================================ */
+const bounces = []; // { group, t, dur }
+function touchBounce(h){
+  bounces.push({ group:h.group, home:h.homeScale, t:0, dur:520 });
+  // オーラも一瞬強く広がる
+  h.marker.material.opacity = 0.9;
+  h.auraFlash = 1;
+  // 足元に波紋
+  const ring = new THREE.Mesh(new THREE.RingGeometry(0.02,0.05,20), new THREE.MeshBasicMaterial({ color:ACCENT, transparent:true, opacity:.8, side:THREE.DoubleSide, depthWrite:false }));
+  ring.rotation.x = -Math.PI/2;
+  ring.position.set(h.worldPos.x, h.groundY + 0.008, h.worldPos.z);
+  scene.add(ring);
+  ripples.push({ mesh:ring, t:0, dur:700 });
+}
+const ripples = [];
+
+/* ============================================================
+   物に触れた時の、それぞれ違う仕草。
+   「UIが開く」のではなく「物そのものが反応してから、パネルが追いついてくる」
+   ようにするため、パネルを開くのを仕草の分だけ遅らせる
+   ============================================================ */
+const reactions = []; // { setFn, peak, t, dur } — 0→peak→0 と揺れて元に戻る
+function reactSwing(setFn, peak, dur){
+  reactions.push({ setFn, peak, t:0, dur });
+}
+let discSpinBoost = 0; // レコードを弾いた直後、少しだけ速く回ってから元の速さに戻る
+const HOTSPOT_REACTIONS = {
+  door: () => {
+    reactSwing(v => { shed.userData.doorSwing.rotation.y = -v; }, 0.75, 900);
+    return 260; // ドアが開き始めてからProfileが追いつく
+  },
+  mailbox: h => {
+    const flagPivot = h.group.userData.flagPivot;
+    reactSwing(v => { flagPivot.rotation.z = -v; }, 0.9, 1400);
+    return 220;
+  },
+  discs: () => {
+    discSpinBoost = 1;
+    return 320;
+  },
+  camera: h => {
+    const { body, lensGlass } = h.group.userData;
+    reactSwing(v => { body.rotation.x = -0.5 + v*0.38; }, 1, 900); // 空向きから、覗き込む高さへ
+    reactSwing(v => { lensGlass.material.emissiveIntensity = 0.6 + v*1.8; }, 1, 500); // ファインダーが一瞬明るく
+    return 340;
+  },
+  diary: h => {
+    const grp = h.group, pen = grp.userData.pen;
+    reactSwing(v => { grp.rotation.x = -v*0.18; }, 1, 900); // 持ち上げて読むように、少しだけ傾く
+    reactSwing(v => { pen.position.y = 0.078 + v*0.02; }, 1, 700);
+    return 280;
+  },
+};
+function activateHotspot(h, triggerEl){
+  touchBounce(h);
+  playChordSE(HOTSPOT_ROOTS[h.id] || 220);
+  flyTo(h);
+  const reaction = HOTSPOT_REACTIONS[h.id];
+  const delay = (!reduced && reaction) ? reaction(h) : 0;
+  if (delay > 0) setTimeout(() => openPanel(h.data, triggerEl), delay);
+  else openPanel(h.data, triggerEl);
+  checkArpeggio(h.id);
+}
+
+/* ============================================================
+   小さな秘密 — 知らなくても楽しめるが、見つけると少し嬉しいもの
+   ============================================================ */
+// ① HOTSPOT_ROOTSの音を低い順に触れていくと、Am9が下から積み上がる
+const ARPEGGIO_ORDER = ['discs','antenna','crate','signpost','mailbox','camera','door','diary'];
+let arpeggioProgress = 0;
+function checkArpeggio(id){
+  if (id === ARPEGGIO_ORDER[arpeggioProgress]){
+    arpeggioProgress++;
+    if (arpeggioProgress >= ARPEGGIO_ORDER.length){
+      arpeggioProgress = 0;
+      hotspots.forEach((hh, i) => setTimeout(() => { hh.marker.material.opacity = 0.9; }, i*70));
+      setTimeout(() => playChordSE(110), ARPEGGIO_ORDER.length*70); // 一番低いA(全部が積み上がった、という合図)
+    }
+  } else {
+    arpeggioProgress = (id === ARPEGGIO_ORDER[0]) ? 1 : 0;
+  }
+}
+// ② 月に何度か触れると、流れ星がまとまって降る
+let moonClicks = 0;
+function tryMoonClick(){
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObject(moon);
+  if (!hits.length) return;
+  moonClicks++;
+  if (moonClicks >= 5){
+    moonClicks = 0;
+    if (!reduced) for (let i=0;i<5;i++) setTimeout(spawnShootingStar, i*260);
+    playChordSE(880);
+  }
+}
+
+/* ============================================================
+   優しい和音のSE — 物ごとに少しだけ違う音程で触れた合図
+   ============================================================ */
+const CHORD_INTERVALS = [0, 3, 7, 10, 14]; // m9(ルート・短3・5・短7・9)
+function playChordSE(rootHz){
+  if (!audio || soundBtn.getAttribute('aria-pressed') !== 'true') return;
+  const c = audio.ctx, t0 = c.currentTime;
+  CHORD_INTERVALS.forEach((semi, i) => {
+    const o = c.createOscillator();
+    o.type = i === 0 ? 'triangle' : 'sine';
+    o.frequency.value = rootHz * Math.pow(2, semi/12);
+    const f = c.createBiquadFilter(); f.type='lowpass'; f.frequency.value = 1800;
+    const g = c.createGain();
+    const peak = 0.05 - i*0.006;
+    g.gain.setValueAtTime(0, t0);
+    g.gain.linearRampToValueAtTime(peak, t0 + 0.05 + i*0.02);
+    g.gain.exponentialRampToValueAtTime(0.0008, t0 + 2.1 + i*0.15);
+    const pan = c.createStereoPanner(); pan.pan.value = (i/(CHORD_INTERVALS.length-1) - 0.5) * 0.8;
+    o.connect(f).connect(g).connect(pan).connect(audio.master);
+    o.start(t0); o.stop(t0 + 2.4 + i*0.15);
+  });
+}
+/* 全部Am9(A・C・E・G・B)の仲間の音にして、どれに触れても環境音のパッドと
+   響き合うようにする */
+const HOTSPOT_ROOTS = { antenna:220, discs:196, crate:246.9, mailbox:329.6, signpost:261.6, door:440, diary:523.2, camera:392 };
+
+/* ============================================================
+   レイキャスト(ホバー・クリック)
+   ============================================================ */
+const raycaster = new THREE.Raycaster();
+const pointer = new THREE.Vector2();
+let downPos = null, downTime = 0;
+
+function setPointer(e){
+  const r = renderer.domElement.getBoundingClientRect();
+  pointer.x = ((e.clientX - r.left) / r.width) * 2 - 1;
+  pointer.y = -((e.clientY - r.top) / r.height) * 2 + 1;
+}
+function pickHotspot(){
+  raycaster.setFromCamera(pointer, camera);
+  const hits = raycaster.intersectObjects(hotspots.map(h => h.hit));
+  if (!hits.length) return null;
+  return hotspots.find(h => h.hit === hits[0].object);
+}
+
+let hoveredHotspot = null;
+renderer.domElement.addEventListener('pointermove', e => {
+  setPointer(e);
+  const h = pickHotspot();
+  renderer.domElement.style.cursor = h ? 'pointer' : 'grab';
+  if (h !== hoveredHotspot){
+    if (hoveredHotspot) hoveredHotspot.hovered = false;
+    hoveredHotspot = h;
+    if (h) h.hovered = true;
+  }
+});
+renderer.domElement.addEventListener('pointerdown', e => { downPos = { x:e.clientX, y:e.clientY }; downTime = performance.now(); markInteraction(); });
+renderer.domElement.addEventListener('pointerup', e => {
+  if (!downPos) return;
+  const moved = Math.hypot(e.clientX-downPos.x, e.clientY-downPos.y);
+  const dt = performance.now() - downTime;
+  downPos = null;
+  if (moved > 6 || dt > 500 || flying) return;
+  setPointer(e);
+  const h = pickHotspot();
+  if (h) activateHotspot(h, null);
+  else tryMoonClick();
+});
+
+/* ============================================================
+   実時間の時計 + 昼夜
+   ============================================================ */
+const hudClock = document.getElementById('hudClock');
+function tickClock(){
+  const now = new Date();
+  hudClock.innerHTML = 'LOCAL <b>' + String(now.getHours()).padStart(2,'0') + ':' + String(now.getMinutes()).padStart(2,'0') + ':' + String(now.getSeconds()).padStart(2,'0') + '</b>';
+}
+tickClock(); setInterval(tickClock, 1000);
+
+const lightBtn = document.getElementById('lightBtn');
+let autoModeTimer = null;
+(function initMode(){
+  let saved = null;
+  try{ saved = localStorage.getItem('kzk-world-mode'); }catch(e){}
+  applyMode(saved || deriveAutoMode());
+  // 手動で選んでいない限り、実時間に合わせて朝夕/昼夜が自然に切り替わる
+  if (!saved) autoModeTimer = setInterval(() => applyMode(deriveAutoMode()), 60000);
+})();
+lightBtn.addEventListener('click', () => {
+  if (autoModeTimer){ clearInterval(autoModeTimer); autoModeTimer = null; } // 手動操作したら自動遷移は止める
+  const next = isNight ? 'day' : 'night'; // 朝夕は手動では選ばない(実時間だけの一瞬)
+  applyMode(next);
+  try{ localStorage.setItem('kzk-world-mode', next); }catch(e){}
+});
+
+/* ============================================================
+   音(ハムノイズ+電子の低いパルス)
+   ============================================================ */
+let audio = null;
+const soundBtn = document.getElementById('soundBtn');
+function initAudio(){
+  const actx = new (window.AudioContext || window.webkitAudioContext)();
+  const master = actx.createGain(); master.gain.value = 0; master.connect(actx.destination);
+
+  // 和音のパッド(クリックのSEと同じAm9の仲間。島全体がひとつの和音の中にいる)
+  const padFilter = actx.createBiquadFilter(); padFilter.type = 'lowpass'; padFilter.frequency.value = 700;
+  const padGain = actx.createGain(); padGain.gain.value = 0.17;
+  padFilter.connect(padGain).connect(master);
+  const filterLFO = actx.createOscillator(); filterLFO.type = 'sine'; filterLFO.frequency.value = 0.045;
+  const filterLFOGain = actx.createGain(); filterLFOGain.gain.value = 260;
+  filterLFO.connect(filterLFOGain).connect(padFilter.frequency);
+  filterLFO.start();
+
+  const padRoot = 55; // A1
+  CHORD_INTERVALS.forEach((semi, i) => {
+    const o = actx.createOscillator();
+    o.type = i % 2 ? 'sine' : 'triangle';
+    o.frequency.value = padRoot * Math.pow(2, semi/12) * (i === 0 ? 1 : 2);
+    const og = actx.createGain(); og.gain.value = 0.32 - i*0.05;
+    o.connect(og).connect(padFilter);
+    // ごくゆっくりデチューン(コーラスのように音が揺らぐ)
+    const wob = actx.createOscillator(); wob.type = 'sine'; wob.frequency.value = 0.03 + i*0.011;
+    const wobGain = actx.createGain(); wobGain.gain.value = 3 + i;
+    wob.connect(wobGain).connect(o.detune);
+    wob.start(); o.start();
+  });
+
+  // テープの空気感(主役ではなく、あくまで質感の補助)
+  const buf = actx.createBuffer(1, actx.sampleRate*2, actx.sampleRate);
+  const d = buf.getChannelData(0);
+  for (let i=0;i<d.length;i++) d[i] = (Math.random()*2-1) * 0.5;
+  const src = actx.createBufferSource(); src.buffer = buf; src.loop = true;
+  const hp = actx.createBiquadFilter(); hp.type='highpass'; hp.frequency.value=1400;
+  const hiss = actx.createGain(); hiss.gain.value = 0.016;
+  src.connect(hp).connect(hiss).connect(master);
+  src.start();
+
+  return { ctx:actx, master };
+}
+soundBtn.addEventListener('click', () => {
+  if (!audio) audio = initAudio();
+  if (audio.ctx.state === 'suspended') audio.ctx.resume();
+  const on = soundBtn.getAttribute('aria-pressed') !== 'true';
+  soundBtn.setAttribute('aria-pressed', on ? 'true' : 'false');
+  audio.master.gain.setTargetAtTime(on ? 0.45 : 0, audio.ctx.currentTime, 0.4);
+});
+
+/* ============================================================
+   INDEX — 空間そのものがメニューであることの、控えめな入口。
+   ここから選んでも、物に直接触れた時とまったく同じこと(弾む・鳴る・寄る・開く)が起きる。
+   「普通のサイトのナビゲーション」ではなく、あくまで「島の中の物を指し示すだけ」の存在にしたい
+   ============================================================ */
+const indexBtn = document.getElementById('indexBtn');
+const indexMenu = document.getElementById('indexMenu');
+function navHotspot(navId){ return hotspots.find(h => h.data.nav === navId); }
+function closeIndexMenu(){
+  indexMenu.classList.remove('on');
+  indexBtn.setAttribute('aria-expanded', 'false');
+}
+function openIndexMenu(){
+  const r = indexBtn.getBoundingClientRect();
+  indexMenu.style.left = Math.min(r.left, innerWidth - indexMenu.offsetWidth - 12) + 'px';
+  indexMenu.classList.add('on');
+  indexBtn.setAttribute('aria-expanded', 'true');
+}
+indexBtn.addEventListener('click', () => {
+  if (indexMenu.classList.contains('on')) closeIndexMenu(); else openIndexMenu();
+});
+addEventListener('keydown', e => { if (e.key === 'Escape') closeIndexMenu(); });
+addEventListener('pointerdown', e => {
+  if (!indexMenu.classList.contains('on')) return;
+  if (e.target === indexBtn || indexBtn.contains(e.target) || indexMenu.contains(e.target)) return;
+  closeIndexMenu();
+});
+indexMenu.querySelectorAll('button[data-nav]').forEach(btn => {
+  const h = navHotspot(btn.dataset.nav);
+  if (!h) return; // 対応するホットスポットが無ければ静かに無視する
+  btn.addEventListener('mouseenter', () => h.indexHighlight = true);
+  btn.addEventListener('focus', () => h.indexHighlight = true);
+  btn.addEventListener('mouseleave', () => h.indexHighlight = false);
+  btn.addEventListener('blur', () => h.indexHighlight = false);
+  btn.addEventListener('click', () => {
+    h.indexHighlight = false;
+    closeIndexMenu();
+    activateHotspot(h, indexBtn);
+  });
+});
+
+/* ============================================================
+   ステータスバー — リンクのホバー先
+   ============================================================ */
+const stMsg = document.getElementById('stMsg');
+const ST_DEFAULT = stMsgWeatherNote
+  ? WORLD.length + ' OBJECTS ON THIS ISLAND — ' + stMsgWeatherNote
+  : WORLD.length + ' OBJECTS ON THIS ISLAND — CLICK THE GLOW';
+
+/* ============================================================
+   訪問カウンタ — 2回目以降は、再訪の気配をひとこと添える
+   ============================================================ */
+{
+  let n = 0;
+  try{
+    n = (parseInt(localStorage.getItem('kzk-hits') || '0', 10) || 0) + 1;
+    localStorage.setItem('kzk-hits', String(n));
+  }catch(e){ n = 1; }
+  document.getElementById('hits').textContent = String(n).padStart(7,'0');
+  // ③ 節目の訪問回数だけ、少し違うひとことにする(気づく人だけが気づけばいい)
+  const MILESTONES = { 7:'7回目。悪くない数字です。', 77:'77回目。もうこの丘の住人と言っていいかもしれません。', 100:'100回目の訪問、ありがとうございます。' };
+  if (n > 1){
+    stMsg.textContent = MILESTONES[n] || (n % 100 === 0 ? n + '回目。気づいてくれて嬉しいです。' : 'また来てくれた。' + n + '回目の訪問です。');
+    stMsg.classList.add('link');
+    setTimeout(() => { stMsg.textContent = ST_DEFAULT; stMsg.classList.remove('link'); }, 6000);
+  }
+}
+
+document.addEventListener('mouseover', e => {
+  const a = e.target.closest('a[href]');
+  if (a){
+    let href = a.getAttribute('href');
+    if (href === '#') href = 'https://…(差し替えてください)';
+    stMsg.textContent = href; stMsg.classList.add('link');
+  } else {
+    stMsg.textContent = ST_DEFAULT; stMsg.classList.remove('link');
+  }
+});
+
+/* ============================================================
+   イントロ
+   ============================================================ */
+const intro = document.getElementById('intro');
+function enterWorld(){
+  intro.classList.add('done');
+  document.body.style.overflow = '';
+  if (audio && audio.ctx.state === 'suspended') audio.ctx.resume();
+  setTimeout(() => intro.classList.add('gone'), 1200);
+}
+if (reduced) {
+  intro.classList.add('gone');
+} else {
+  const el = document.getElementById('scramble');
+  const boot = document.getElementById('boot');
+  const enterBtn = document.getElementById('enterBtn');
+  const LINES = [
+    '> generate hill terrain ...... <b>OK</b>',
+    '> place structures ........... <b>OK</b>',
+    '> calibrate light ............ <b>OK</b>',
+    '> ready ....................... <b>GO</b>',
+  ];
+  const FINAL = 'KOZAKI.SND';
+  const DUR = 1100;
+  const start = performance.now();
+  function frame(now){
+    const p = Math.min((now - start) / DUR, 1);
+    const fixed = Math.floor(p * FINAL.length);
+    let out = FINAL.slice(0, fixed);
+    for (let i = fixed; i < FINAL.length; i++) out += CHARS[Math.random() * CHARS.length | 0];
+    el.textContent = out;
+    boot.innerHTML = LINES.slice(0, Math.ceil(p * LINES.length)).join('\n');
+    if (p < 1) requestAnimationFrame(frame);
+    else enterBtn.classList.add('show');
+  }
+  requestAnimationFrame(frame);
+  enterBtn.addEventListener('click', enterWorld);
+}
+
+/* ============================================================
+   レンダーループ
+   ============================================================ */
+let t = 0;
+function animate(now){
+  requestAnimationFrame(animate);
+  if (document.hidden) return;
+  t += 0.016;
+
+  for (const h of hotspots){
+    const pulse = reduced ? 1 : 1 + Math.sin(t*1.6 + h.baseY*7) * 0.12;
+    h.marker.scale.setScalar(h.auraSize * pulse);
+    // クリック直後の強い光/ホバー中の高まりを、元の柔らかさへゆっくり戻す
+    let base = visited.has(h.id) ? 0.2 : 0.42;
+    if (h.hovered || h.indexHighlight) base = Math.min(base + 0.3, 0.85);
+    h.marker.material.opacity += (base - h.marker.material.opacity) * 0.08;
+  }
+
+  // 触れた物がぷるっと弾む(スカッシュ&ストレッチ)
+  for (let i=bounces.length-1;i>=0;i--){
+    const b = bounces[i];
+    b.t += 16.6;
+    const p = Math.min(b.t / b.dur, 1);
+    const wobble = 1 + (1-p) * Math.sin(p*Math.PI*3) * 0.08;
+    b.group.scale.set(b.home.x*wobble, b.home.y*(2-wobble), b.home.z*wobble);
+    if (p >= 1){ b.group.scale.copy(b.home); bounces.splice(i,1); }
+  }
+  // 足元の波紋
+  for (let i=ripples.length-1;i>=0;i--){
+    const r = ripples[i];
+    r.t += 16.6;
+    const p = Math.min(r.t / r.dur, 1);
+    const sc = 1 + p*9;
+    r.mesh.scale.set(sc, sc, 1);
+    r.mesh.material.opacity = (1-p) * .8;
+    if (p >= 1){ scene.remove(r.mesh); r.mesh.geometry.dispose(); r.mesh.material.dispose(); ripples.splice(i,1); }
+  }
+
+  // 物に触れた時だけの仕草(開く・上がる・傾く…)。0→peak→0で必ず元に戻る
+  for (let i=reactions.length-1;i>=0;i--){
+    const r = reactions[i];
+    r.t += 16.6;
+    const p = Math.min(r.t / r.dur, 1);
+    r.setFn(r.peak * Math.sin(p*Math.PI));
+    if (p >= 1) reactions.splice(i,1);
+  }
+
+  if (!reduced) for (const f of fireflies){
+    const u = f.userData;
+    f.position.set(
+      u.baseX + Math.sin(t*u.sp + u.ph)*0.15,
+      u.baseY + Math.sin(t*u.sp*1.7 + u.ph)*0.08,
+      u.baseZ + Math.cos(t*u.sp + u.ph)*0.15
+    );
+  }
+
+  /* 何も起きていないようで、実は少しだけ生きている部分 */
+  if (topDisc){                                                         // レコードは常にゆっくり回る
+    topDisc.rotation.y += reduced ? 0 : 0.006 + discSpinBoost*0.16;     // 触れた直後は少し速く、すぐ元の速さに戻る
+    discSpinBoost *= 0.94;
+  }
+  if (shedCurtain && !reduced){                                        // カーテンが風で揺れる
+    shedCurtain.userData.panels.forEach((p,i) => {
+      p.rotation.y = Math.sin(t*0.35 + i*1.7) * 0.12;
+    });
+  }
+  if (shedClock){                                                      // 時計は実時間を指す
+    const now2 = new Date();
+    const h = now2.getHours()%12 + now2.getMinutes()/60, m = now2.getMinutes() + now2.getSeconds()/60;
+    shedClock.userData.hourHand.rotation.z = -(h/12)*Math.PI*2;
+    shedClock.userData.minHand.rotation.z = -(m/60)*Math.PI*2;
+  }
+  if (!reduced && shed.userData.smoke){                                // 煙突の煙がふわふわ昇る
+    shed.userData.smoke.children.forEach((s,i) => {
+      const cy = (t*0.09 + i*0.5) % 1.6;
+      s.position.y = cy * 0.3;
+      s.position.x = Math.sin(t*0.5 + i*2) * 0.02;
+      s.material.opacity = (0.5 - i*0.1) * Math.max(0, 1 - cy/1.6);
+    });
+  }
+  if (!reduced && shed.userData.bird){                                 // 小鳥がゆっくり呼吸するように揺れる
+    const bd = shed.userData.bird;
+    bd.rotation.z = Math.sin(t*1.6) * 0.07;
+    bd.position.y = bd.userData.baseY + Math.sin(t*1.6)*0.006;
+  }
+  if (!reduced){                                                       // 光がごく僅かに呼吸する
+    windowGlow.material.emissiveIntensity = (isNight?2.2:0.8) * flicker(t,1,0.08);
+    lampLight.intensity = (isNight?1.1:0.5) * flicker(t,4,0.12);
+    neonLight.intensity = (isNight?0.55:0.2) * flicker(t,7,0.15);
+    const dp = dust.geometry.attributes.position;                      // ホコリが光の中を漂う
+    for (let i=0;i<DUST_N;i++){
+      dp.array[i*3+1] += 0.0006;
+      if (dp.array[i*3+1] > 0.95) dp.array[i*3+1] = 0.3;
+      dp.array[i*3] += Math.sin(t*0.6 + dustSeed[i])*0.0002;
+    }
+    dp.needsUpdate = true;
+    for (const dl of distantLights){                                   // 遠景の灯りがゆっくり流れる
+      const u = dl.userData;
+      const a = t*u.sp + u.ph;
+      dl.position.set(Math.sin(a)*u.r, u.y, Math.cos(a)*u.r);
+    }
+    if (shootingStars.length < 1 && stars.material.opacity > 0.15 && Math.random() < 0.0009) spawnShootingStar();
+    // ずっと何もしないでいると、代わりに流れ星が知らせに来る(静かな驚きを一度は必ず)
+    if (shootingStars.length < 1 && stars.material.opacity > 0.15 && !idleStarGiven && performance.now() - lastInteractionTime > 52000){
+      spawnShootingStar();
+      idleStarGiven = true;
+    }
+    for (let i=shootingStars.length-1;i>=0;i--){                        // 流れ星
+      const s = shootingStars[i]; s.t += 16.6;
+      const p = Math.min(s.t / s.dur, 1);
+      s.spr.position.lerpVectors(s.start, s.end, p);
+      s.spr.material.opacity = Math.sin(p*Math.PI) * 0.95;
+      if (p >= 1){ scene.remove(s.spr); s.spr.material.dispose(); shootingStars.splice(i,1); }
+    }
+    if (rain){                                                         // 雨が降る
+      const rp = rain.geometry.attributes.position;
+      for (let i=0;i<rp.count;i++){
+        rp.array[i*3+1] -= 0.09;
+        if (rp.array[i*3+1] < 0) rp.array[i*3+1] = 4;
+      }
+      rp.needsUpdate = true;
+    }
+    treeTops.forEach((top,i) => {                                      // 木がごく僅かに風で揺れる
+      top.rotation.z = Math.sin(t*0.4 + i*2) * 0.05;
+      top.rotation.x = Math.sin(t*0.3 + i*3) * 0.03;
+    });
+    clotheslineCloths.forEach((cloth,i) => {                           // 物干しの布が風でひらめく
+      cloth.rotation.y = Math.sin(t*0.8 + i*2) * 0.15;
+      cloth.rotation.z = Math.sin(t*0.5 + i*3) * 0.04;
+    });
+    grassTufts.forEach((tuft,ti) => {                                   // 草が風でゆっくり揺れる
+      tuft.userData.blades.forEach(b => {
+        b.rotation.x = b.userData.baseX + Math.sin(t*b.userData.sp + b.userData.ph + ti*0.3)*0.22;
+      });
+    });
+    if (!airplane && Math.random() < 0.0004) spawnAirplane();          // 遠くの空を飛行機がたまに横切る
+    if (airplane){
+      const ap = airplane; ap.t += 16.6; ap.blinkT += 16.6;
+      const p = Math.min(ap.t / ap.dur, 1);
+      ap.g.position.x = THREE.MathUtils.lerp(-20*ap.dir, 20*ap.dir, p);
+      ap.nav.visible = (ap.blinkT % 900) < 450;                        // 航空灯がゆっくり点滅する
+      if (p >= 1){ scene.remove(ap.g); airplane = null; }
+    }
+    lighthouse.userData.beam.material.rotation += 0.0055;              // 灯台の光がゆっくり回り続ける
+    towerFar.userData.light.visible = (t % 2.2) < 0.5;                 // 鉄塔の航空障害灯が規則正しく点滅
+    if (!train && Math.random() < 0.00025) spawnTrain();               // 数分に一度だけ、駅を電車の光が横切る
+    if (train){
+      const tr = train; tr.t += 16.6;
+      const p = Math.min(tr.t / tr.dur, 1);
+      const off = THREE.MathUtils.lerp(-3*tr.dir, 3*tr.dir, p);
+      tr.g.position.x = station.position.x + off*tr.dx;
+      tr.g.position.z = station.position.z + off*tr.dz;
+      if (p >= 1){ scene.remove(tr.g); train = null; }
+    }
+  }
+
+  if (camAnim){
+    camAnim.t += 16.6;
+    const p = Math.min(camAnim.t / camAnim.dur, 1);
+    const e = easeInOutCubic(p);
+    camera.position.lerpVectors(camAnim.fromPos, camAnim.toPos, e);
+    controls.target.lerpVectors(camAnim.fromLook, camAnim.toLook, e);
+    if (p >= 1){
+      if (camAnim.onDone) camAnim.onDone();
+      else { flying = false; }
+      camAnim = null;
+    }
+  }
+
+  controls.update();
+  renderer.render(scene, camera);
+}
+requestAnimationFrame(animate);
+window.__debug = { THREE, scene, camera, renderer, island, hotspots, groundHeightAt, controls,
+  bicycleProp, benchProp, boxesProp, clotheslineProp, lampProp, plantProp, neonProp, grassTufts };
+setInterval(() => renderer.render(scene, camera), 200);
+
+addEventListener('resize', () => {
+  camera.aspect = innerWidth/innerHeight;
+  camera.updateProjectionMatrix();
+  renderer.setSize(innerWidth, innerHeight);
+});
+</script>
+
+</body>
+</html>
